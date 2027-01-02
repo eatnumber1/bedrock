@@ -80,14 +80,20 @@ absl::btree_map<std::string, std::string> RowsOf(
     const SharedPlaces &second_before);
 
 // The rows of the list `text`: its lines, without comments.
+//
+// `PAIR memory of FUNCTION`, without a word, stands for each word of the memory
+// that the function got, in either order. It is for memory of which the words
+// say nothing, as they are others with each change of who owns it.
 absl::btree_set<std::string> ParseSharedList(std::string_view text);
 
-// The list as it would be right for `rows`.
+// The list `text` as it would be right for `rows`: what is gone is taken out,
+// and what is new is at the end. The comments stay.
 std::string RenderSharedList(
+    std::string_view text,
     const absl::btree_map<std::string, std::string> &rows);
 
-// One text for each row that is new, with where it is used, and for each that
-// is gone.
+// One text for each row that is new, with where it is used, for each that is
+// gone, and for each that another row of the list stands for.
 std::vector<std::string> CompareSharedList(
     const absl::btree_set<std::string> &list,
     const absl::btree_map<std::string, std::string> &rows);

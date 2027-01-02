@@ -45,7 +45,8 @@ TEST(SharedPlacesTest, NamesMemoryWithoutATypeByWhoGotIt) {
       "swap.h:1:1\np::Use(int)\n"
       "/proc/self/cwd/p/use.cc:7:3\n\n0x200\np::Read()\np/read.cc:8:1\n\n"
       "0x300\nGiven(void*)\nw.cc:1:1\n__wrap_malloc\nw.cc:2:"
-      "1\n\n0x400\nsqlite3MemMalloc\nsqlite.c:3:2\npcacheAlloc\n"
+      "1\n\n0x400\nsqlite3MemMalloc\nsqlite.c:3:2\n_ZN1aE\na.cc:1:"
+      "1\ndecltype(auto) p::Apply(int)\na.cc:2:1\npcacheAlloc\n"
       "sqlite.c:9:2\n\n");
   SharedBytes shared = {
       .blocks = {{.stack = {kWrap, kGot}}},
@@ -177,7 +178,10 @@ INSTANTIATE_TEST_SUITE_P(
                 "std::__1::allocator<Triple>::allocate(long)\nx.h:2:1\nmain",
                 kTable, kSlots, "memory of main+32"},
         OneByte{"number", kInArray, kArray, kNumber - 1, "number of Triple[]"},
-        OneByte{"element", kInArray, kArray, kNumber, "Triple.a"}),
+        OneByte{"element", kInArray, kArray, kNumber, "Triple.a"},
+        OneByte{"fixture",
+                "testing::internal::TestFactoryImpl<Triple>::CreateTest()",
+                sizeof(uint64_t) * 3, sizeof(uint64_t), "Triple.b"}),
     CaseName());
 
 TEST(SharedPlacesTest, RefusesWhatNobodyOwns) {
@@ -218,12 +222,46 @@ TEST(SharedPlacesTest, SaysTheOrderOfWhatIsSharedInOne) {
 TEST(SharedPlacesTest, FailsForARowMoreAndForOneLess) {
   absl::btree_map<std::string, std::string> rows = {{"x+y A.b", "used at 1"},
                                                     {"x+y A.c", "used at 2"}};
-  EXPECT_THAT(CompareSharedList(ParseSharedList(RenderSharedList(rows)), rows),
-              IsEmpty());
+  EXPECT_THAT(
+      CompareSharedList(ParseSharedList(RenderSharedList("", rows)), rows),
+      IsEmpty());
   EXPECT_THAT(
       CompareSharedList(ParseSharedList("# x\nx+y A.b\nx+y A.d\n"), rows),
       ElementsAre("not in the list: x+y A.c\nused at 2",
                   "no longer shared: x+y A.d"));
+}
+
+TEST(SharedPlacesTest, LetsARowWithoutAWordStandForEachWord) {
+  absl::btree_map<std::string, std::string> rows = {
+      {"x+y A.b", "1"},
+      {"x+y memory of Get+16", "2"},
+      {"x+y memory of Get+8 (if the first is before)", "3"},
+      {"x+y memory of GetMore+8", "4"},
+      {"y+y memory of Get+8", "5"}};
+  constexpr std::string_view kList =
+      "# One.\n"
+      "x+y memory of Get\n"
+      "x+y memory of Get+16\n"
+      "x+y memory of Gone\n"
+      "\n"
+      "# A type has members, and no words.\n"
+      "x+y A\n";
+  EXPECT_THAT(CompareSharedList(ParseSharedList(kList), rows),
+              ElementsAre("not in the list: x+y A.b\n1",
+                          "not in the list: x+y memory of GetMore+8\n4",
+                          "not in the list: y+y memory of Get+8\n5",
+                          "no longer shared: x+y A",
+                          "no longer shared: x+y memory of Gone",
+                          "in the list twice, as that without a word is: "
+                          "x+y memory of Get+16"));
+  EXPECT_EQ(RenderSharedList(kList, rows),
+            "# One.\n"
+            "x+y memory of Get\n"
+            "\n"
+            "# A type has members, and no words.\n"
+            "x+y A.b\n"
+            "x+y memory of GetMore+8\n"
+            "y+y memory of Get+8\n");
 }
 
 }  // namespace

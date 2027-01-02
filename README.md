@@ -324,9 +324,11 @@ What it can't say:
   one.
 
 Memory for which no type is known, such as C's or what is mapped, has the
-function that got it and the word in it. The test fails if nobody knows whose
-memory is shared, as on a stack. Memory that each of the two got for a use of
-its own is the one row `malloc`.
+function that got it and the word in it. Where the words say nothing, as in
+SQLite's, a row without one (`getattr+getattr memory of sqlite3PagerOpen`)
+stands for them all. A new word of it is then no failure. The test fails if
+nobody knows whose memory is shared, as on a stack. Memory that each of the two
+got for a use of its own is the one row `malloc`.
 
 A program that has to run in a guest has a `shared_memory_guest_test`
 (`bedrock/testonly/shared_memory_guest.bzl`). Each pair boots a User-Mode Linux
