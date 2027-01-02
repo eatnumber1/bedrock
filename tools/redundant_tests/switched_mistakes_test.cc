@@ -170,6 +170,44 @@ TEST(FindMistakesTest, TakesEachOperandOfAChainOfOneOperator) {
                           "line 1: `a || b && c` is the opposite"));
 }
 
+TEST(FindMistakesTest, TakesEachOperandOfWhatIsAssigned) {
+  EXPECT_THAT(Described("bool a = b < c ||\n  F([] { d; });\n"),
+              ElementsAre("line 1: `b < c` is always false",
+                          "line 1: `b < c` is another when both are equal",
+                          "line 1: `F([] { d; })` is always false"));
+  EXPECT_THAT(
+      Described("{\n  a |= b && c;\n}"),
+      ElementsAre("line 2: `a |= b && c;` does not run",
+                  "line 2: `b` is always true", "line 2: `c` is always true"));
+  constexpr auto kOthers = std::to_array<std::string_view>({
+      "bool a = b;",
+      "bool a = b || c && d;",
+      "using A = B &&;",
+      "constexpr bool kA = b && c;",
+      "A &operator=(A &&a) = default;",
+      "bool a = b && c",
+  });
+  for (std::string_view other : kOthers) {
+    EXPECT_THAT(Described(other), IsEmpty()) << other;
+  }
+  // A bracket or another variable ends it, but not a template's argument.
+  constexpr auto kEnds = std::to_array<std::string_view>({
+      "A a = {.b = c && F<d, e>()};",
+      "bool a = c && F<d, e>(), g = h;",
+      "void A(bool b = c && F<d, e>());",
+  });
+  for (std::string_view value : kEnds) {
+    EXPECT_THAT(Described(value),
+                ElementsAre("line 1: `c` is always true",
+                            "line 1: `F<d, e>()` is always true"))
+        << value;
+  }
+  // Only what is before the sign of a choice is a condition.
+  EXPECT_THAT(Described("a = b || c ? d : e;"),
+              ElementsAre("line 1: `b || c` is always false",
+                          "line 1: `b || c` is always true"));
+}
+
 TEST(FindMistakesTest, AConditionIsWhatFollowsADeclaration) {
   EXPECT_THAT(
       Described("if (int b = f(); b) {}\nif (int a = f()) {}\n"),
