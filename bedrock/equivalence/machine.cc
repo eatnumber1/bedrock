@@ -370,6 +370,25 @@ std::vector<bool> UnsetBytes(Terms &terms, TermRef memory, TermRef variable) {
   return is_unset;
 }
 
+bool MayBeUnsetAt(Terms &terms, TermRef memory, TermRef address) {
+  if (MayGiveUnset(terms, memory)) return true;
+  auto has_unset = [&](TermRef variable) {
+    return absl::c_linear_search(UnsetBytes(terms, memory, variable), true);
+  };
+  if (const Term *variable = VariableOf(address)) {
+    return has_unset(Known(variable));
+  }
+  // What nothing has set yet is written there as such.
+  absl::flat_hash_set<TermRef> seen;
+  for (TermRef at = memory; !at->arguments.empty(); at = at->arguments[0]) {
+    const Term *variable = VariableOf(at->arguments[1]);
+    if (variable == nullptr || !seen.insert(Known(variable)).second) continue;
+    if (terms.IsElsewhere(address, Known(variable))) continue;
+    if (has_unset(Known(variable))) return true;
+  }
+  return false;
+}
+
 TermRef Runner::BeforeCalls(TermRef memory, TermRef address) {
   if (!HasProperties()) return memory;
   const Term *variable = VariableOf(address);

@@ -324,7 +324,8 @@ property_test(
 
 - `quote_claims` has `template struct bedrock::ClaimsOf<&F>;` and the invariants
   of `F`. It is proven that `F` keeps its guarantee, changes no byte that the
-  guarantee does not name, and sets those that it names.
+  guarantee does not name, and leaves none of these unset that was set. It need
+  not write each of them, so one that was unset in the caller may still be.
 - The caller's program has `template struct bedrock::StandInFor<&F>;`. Its proof
   is made only if all three claims are proven, of the same code of `F` and of
   its guarantee as the caller has, and with no line that takes something for

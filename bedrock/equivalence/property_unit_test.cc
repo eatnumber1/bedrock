@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -2503,28 +2504,30 @@ TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
   auto claim = [](std::string_view address) {
     return absl::StrCat(
         "  %unset = alloca i64, align 8\n"
+        "  %is_first = icmp eq i64 %n, 0\n"
+        "  %one_of_them = select i1 %is_first, ptr %unset, ptr %v\n"
         "  %r = call i64 @g(ptr ",
         address, ", i64 8)\n  %a = load i64, ptr ", address,
         ", align 8\n  %c = icmp eq i64 %a, 1\n"
         "  br i1 %c, label %one, label %end\none:\n  br label %end\n"
         "end:\n  ret i1 true\n");
   };
-  std::string was_unset = claim("%unset");
-  std::string was_set = claim("%v");
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      ProveText(
-          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_unset}),
-          "true f\nstand_in g"));
-  EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
-  EXPECT_THAT(report.pairs(),
-              testing::ElementsAre("stand_in g", "unset_or_null f"));
-  ASSERT_OK_AND_ASSIGN(
-      report,
-      ProveText(
-          TextOf({.name = {}, .stand_in = kAnyBytesThere, .claim = was_set}),
-          "true f\nstand_in g"));
-  EXPECT_THAT(report.pairs(), testing::ElementsAre("stand_in g"));
+  // That `%one_of_them` is the address of a variable no term says.
+  std::vector<std::pair<std::string_view, std::vector<std::string_view>>> each =
+      {{"%unset", {"stand_in g", "unset_or_null f"}},
+       {"%v", {"stand_in g"}},
+       {"%one_of_them",
+        {"alignment f", "memory f", "memory g", "stand_in g",
+         "unset_or_null f"}}};
+  for (const auto &[address, pairs] : each) {
+    ASSERT_OK_AND_ASSIGN(Report report,
+                         ProveText(TextOf({.name = {},
+                                           .stand_in = kAnyBytesThere,
+                                           .claim = claim(address)}),
+                                   "true f\nstand_in g"));
+    EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
+    EXPECT_THAT(report.pairs(), ElementsAreArray(pairs)) << address;
+  }
 }
 
 // What `@f` gives `@change`, and what is said of that.
