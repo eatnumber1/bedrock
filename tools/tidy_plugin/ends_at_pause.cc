@@ -44,6 +44,9 @@ using ::clang::tidy::ClangTidyContext;
 
 constexpr llvm::StringLiteral kOurs = "bedrock::";
 constexpr llvm::StringLiteral kMark = "bedrock::ends_at_pause";
+// Those of bedrock-lent-to-body for a class.
+constexpr llvm::StringLiteral kOthers[] = {"bedrock::lent",
+                                           "bedrock::keeps_nothing_lent"};
 
 bool IsMarked(const clang::CXXRecordDecl &record) {
   return llvm::any_of(record.specific_attrs<clang::AnnotateAttr>(),
@@ -151,7 +154,8 @@ class EndsAtPauseCheck : public ClangTidyCheck {
   void CheckName(const clang::CXXRecordDecl &record) {
     for (const auto *attribute : record.specific_attrs<clang::AnnotateAttr>()) {
       llvm::StringRef name = attribute->getAnnotation();
-      if (name.starts_with(kOurs) && name != kMark) {
+      if (name.starts_with(kOurs) && name != kMark &&
+          !llvm::is_contained(kOthers, name)) {
         diag(attribute->getLocation(), "no check reads the mark '%0'") << name;
       }
     }
