@@ -63,6 +63,26 @@ constexpr std::string_view kTags = R"(
 !18 = !{!7, !7, i64 0}
 )";
 
+// A table is entered at its third place, as clang does, and @_ZTV1x has @a and
+// @b there.
+constexpr std::string_view kTables = R"(
+@_ZTV1x = constant { [4 x ptr] } { [4 x ptr] [ptr null, ptr @_ZTV1z, ptr @a, ptr @b] }
+@_ZTV1y = constant { [3 x ptr] } { [3 x ptr] [ptr null, ptr null, ptr @c] }
+@_ZTV1z = constant { [3 x ptr] } { [3 x ptr] [ptr null, ptr null, ptr @d] }
+@_ZTV1l = external constant { [3 x ptr] }
+define void @c(ptr %x) {
+entry:
+  ret void
+}
+define void @d(ptr %x) {
+entry:
+  ret void
+}
+!0 = !{!"Simple C++ TBAA"}
+!1 = !{!"vtable pointer", !0, i64 0}
+!2 = !{!1, !1, i64 0}
+)";
+
 constexpr std::string_view kVariable = R"(
 @variable = global ptr @a
 !1 = !{!"omnipotent char", !1, i64 0}
@@ -214,6 +234,154 @@ INSTANTIATE_TEST_SUITE_P(
             .targets = "f: a b by signature",
             .more =
                 "@_ZTV1x = constant { [1 x ptr] } { [1 x ptr] [ptr @b] }"}));
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    VirtualFunctions, TargetsTest,
+    testing::Values(
+        // What lies at that number in the tables that an object may have.
+        Program{
+            .body =
+                R"(  store ptr getelementptr inbounds ({ [4 x ptr] }, ptr @_ZTV1x, i32 0, i32 0, i32 2), ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr inbounds ptr, ptr %table, i64 1
+  %p = load ptr, ptr %at)",
+            .targets = "f: b",
+            .more = kTables},
+        Program{
+            .body =
+                R"(  store ptr getelementptr inbounds ({ [4 x ptr] }, ptr @_ZTV1x, i32 0, i32 0, i32 2), ptr %o, !tbaa !2
+  store ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV1y, i32 0, i32 0, i32 2), ptr %slot, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  store ptr %table, ptr %slot, !tbaa !2
+  store ptr @a, ptr %slot, !tbaa !2
+  %again = load ptr, ptr %table
+  %p = load ptr, ptr %table)",
+            .targets = "f: a c",
+            .more = kTables},
+        // A table of any name, once it is an object's.
+        Program{.body = R"(  store ptr @mine, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+                .targets = "f: b",
+                .more = R"(@mine = constant [1 x ptr] [ptr @b]
+!1 = !{!"vtable pointer", !1, i64 0}
+!2 = !{!1, !1, i64 0})"},
+        // It is given on, by a variable and where a function has several.
+        Program{
+            .body =
+                R"(  store ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV1y, i32 0, i32 0, i32 2), ptr %variable
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+            .targets = "f: c",
+            .more = kTables},
+        Program{
+            .body =
+                R"(  %entry = select i1 %i, ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV1y, i32 0, i32 0, i32 2), ptr null
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+            .targets = "f: c",
+            .more = kTables},
+        // So it is as a part of a value.
+        Program{
+            .body =
+                R"(  store { ptr } { ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV1y, i32 0, i32 0, i32 2) }, ptr %variable
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+            .targets = "f: c",
+            .more = kTables},
+        // In two steps, and as a number. @_ZTV1z is entered at its beginning.
+        Program{
+            .body =
+                R"(  store ptr getelementptr inbounds ({ [4 x ptr] }, ptr @_ZTV1x, i32 0, i32 0, i32 1), ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr inbounds ptr, ptr %table, i64 1
+  %next = getelementptr inbounds ptr, ptr %at, i64 1
+  %number = load i64, ptr %next
+  %p = inttoptr i64 %number to ptr)",
+            .targets = "f: b d",
+            .more = kTables},
+        // A class with a virtual base has its tables in another one.
+        Program{
+            .body = R"(  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+            .targets = "f: b",
+            .more =
+                R"(@_ZTT1x = constant [1 x ptr] [ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTC1x0_1y, i32 0, i32 0, i32 1)]
+@_ZTC1x0_1y = constant { [2 x ptr] } { [2 x ptr] [ptr @a, ptr @b] }
+!1 = !{!"vtable pointer", !1, i64 0}
+!2 = !{!1, !1, i64 0})"},
+        // Its address is computed, so it may be entered anywhere.
+        Program{.body = R"(  %entry = getelementptr i8, ptr @_ZTV1x, i64 %n
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+                .targets = "f: a b",
+                .more = kTables},
+        // A library has this one.
+        Program{
+            .body =
+                R"(  store ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV1l, i32 0, i32 0, i32 2), ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+            .targets = "f: a b c d by signature outside",
+            .more = kTables},
+        // It has no such number.
+        Program{
+            .body =
+                R"(  store ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV1l, i32 0, i32 0, i32 2), ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr inbounds ptr, ptr %table, i64 1
+  %p = load ptr, ptr %at)",
+            .targets = "f:",
+            .more = kTables},
+        // One that can change.
+        Program{.body = R"(  store ptr @_ZTV1v, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+                .targets = "f: a b by signature outside",
+                .more = R"(@_ZTV1v = global { [1 x ptr] } { [1 x ptr] [ptr @b] }
+!1 = !{!"vtable pointer", !1, i64 0}
+!2 = !{!1, !1, i64 0})"},
+        // It is not known which number, by one that is computed, by one of
+        // another size, by two and by two functions at once. Then it may be
+        // one of a library's table, too.
+        Program{.body = R"(  store ptr @_ZTV1y, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr inbounds ptr, ptr %table, i64 %n
+  %p = load ptr, ptr %at)",
+                .targets = "f: a b c d by signature outside",
+                .more = kTables},
+        Program{.body = R"(  store ptr @_ZTV1y, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr inbounds ptr, ptr %table, i32 -1
+  %p = load ptr, ptr %at)",
+                .targets = "f: a b c d by signature outside",
+                .more = kTables},
+        Program{.body = R"(  store ptr @_ZTV1y, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %at = getelementptr inbounds [2 x ptr], ptr %table, i64 0, i64 1
+  %p = load ptr, ptr %at)",
+                .targets = "f: a b c d by signature outside",
+                .more = kTables},
+        Program{.body = R"(  store ptr @_ZTV1y, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %both = load { ptr, ptr }, ptr %table
+  %p = extractvalue { ptr, ptr } %both, 0)",
+                .targets = "f: a b c d by signature outside",
+                .more = kTables},
+        // Nothing says that it is from an object.
+        Program{.body = R"(  store ptr @_ZTV1y, ptr %o
+  %table = load ptr, ptr %o
+  %p = load ptr, ptr %table)",
+                .targets = "f: a b c d by signature outside",
+                .more = kTables},
+        // Someone else may have code for the program, and tables.
+        Program{.body = R"(  store ptr @_ZTV1y, ptr %o, !tbaa !2
+  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+                .targets = "f: a b c d by signature outside",
+                .more = kTables,
+                .is_whole = false}));
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
@@ -436,7 +604,15 @@ INSTANTIATE_TEST_SUITE_P(
         // It is none of a function.
         Granted{.body = "  store ptr null, ptr %o, !tbaa !13",
                 .assumed = "",
-                .more = kTags}));
+                .more = kTags},
+        // An object has a table as the program has it.
+        Granted{.body = R"(  %table = load ptr, ptr %o, !tbaa !2
+  %p = load ptr, ptr %table)",
+                .assumed = "tables",
+                .more = kTables},
+        Granted{.body = "  %table = load ptr, ptr %o, !tbaa !2",
+                .assumed = "",
+                .more = kTables}));
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
