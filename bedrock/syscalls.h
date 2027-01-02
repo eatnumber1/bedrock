@@ -553,6 +553,12 @@ absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
 absl::Status faccessat(DirFd dirfd, std::string_view pathname, int mode,
                        int flags);
 
+// AT_HANDLE_MNT_ID_UNIQUE, which <fcntl.h> has not and whose own header does
+// not go with it (include/uapi/linux/fcntl.h, Linux v6.18): the kernel writes a
+// mount id of eight bytes.
+inline constexpr int kHandleUniqueMountId = 0x001;
+// EINVAL for kHandleUniqueMountId, as of a kernel before 6.12: an int has no
+// room for that id.
 absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id,
                                int flags = 0);

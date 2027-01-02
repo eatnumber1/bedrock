@@ -58,6 +58,7 @@ template struct StandInFor<&LibcMknodat>;
 template struct StandInFor<&LibcMount>;
 template struct StandInFor<&LibcMountSetattr>;
 template struct StandInFor<&LibcMoveMount>;
+template struct StandInFor<&LibcNameToHandleAt>;
 template struct StandInFor<&LibcNanosleep>;
 template struct StandInFor<&LibcOpen>;
 template struct StandInFor<&LibcOpenByHandleAt>;
