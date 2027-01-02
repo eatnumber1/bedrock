@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs of an Allowance (//bedrock:allowance), for any times.
+load("//bedrock/proof:proved_test.bzl", "planted", "proof")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+package(default_testonly = True)
+
+proof(
+    name = "allowance",
+    plants = [
+        planted(
+            name = "forgets_what_it_held_back",
+            src = "//bedrock:allowance.cc",
+            check = "*taken == 1",
+            library = "//bedrock:allowance",
+            new = "held_back_ = 2;",
+            old = "++held_back_;",
+        ),
+        planted(
+            name = "takes_two_refills",
+            src = "//bedrock:allowance.cc",
+            check = "taken.has_value() == (later >= kRefill)",
+            library = "//bedrock:allowance",
+            new = "now - *updated_, options.refill + options.refill",
+            old = "now - *updated_, options.refill",
+        ),
+    ],
+    sometimes = [
+        "later == kRefill",
+        "later / kRefill > burst",
+    ],
+    source = "allowance_test.cc",
+    strategy = "split-dfs",
+    test = "AllowanceTest.PassesABurstAndThenOneForEachRefill",
+    deps = [
+        "//bedrock:allowance",
+        "@absl//absl/time",
+    ],
+)
+
+proof(
+    name = "allowance_set_back",
+    plants = [
+        planted(
+            name = "waits_for_the_old_time",
+            src = "//bedrock:allowance.cc",
+            check = "used.allowance.Take(used.options, At(now + later)).has_value() == (later >= kRefill)",
+            library = "//bedrock:allowance",
+            new = "",
+            old = " || now < *updated_",
+        ),
+    ],
+    sometimes = ["back > kRefill && later == kRefill"],
+    source = "allowance_test.cc",
+    strategy = "split-dfs",
+    test = "AllowanceTest.GoesOnWhenTheClockIsSetBack",
+    deps = [
+        "//bedrock:allowance",
+        "@absl//absl/time",
+    ],
+)
+
+proof(
+    name = "allowance_part",
+    plants = [
+        planted(
+            name = "forgets_the_part",
+            src = "//bedrock:allowance.cc",
+            check = "taken.has_value() == is_due",
+            library = "//bedrock:allowance",
+            new = "updated_ = now;",
+            old = "updated_ = now - rest;",
+        ),
+    ],
+    sometimes = ["early > 0 && later == int64_t{kRefill}"],
+    source = "allowance_test.cc",
+    strategy = "split-dfs",
+    test = "AllowanceTest.KeepsThePartOfARefill",
+    deps = [
+        "//bedrock:allowance",
+        "@absl//absl/time",
+    ],
+)
+
+proof(
+    name = "allowance_full",
+    plants = [
+        planted(
+            name = "earns_while_full",
+            src = "//bedrock:allowance.cc",
+            check = "used.allowance.Take(used.options, At(now + later)).has_value() == (later >= kRefill)",
+            library = "//bedrock:allowance",
+            new = "",
+            old = "if (left_ == options.burst) updated_ = now;",
+        ),
+    ],
+    sometimes = ["full % kRefill != 0 && later == kRefill"],
+    source = "allowance_test.cc",
+    strategy = "split-dfs",
+    test = "AllowanceTest.StartsToEarnWhenAFullOneIsUsed",
+    deps = [
+        "//bedrock:allowance",
+        "@absl//absl/time",
+    ],
+)
+
+style_findings_here()
