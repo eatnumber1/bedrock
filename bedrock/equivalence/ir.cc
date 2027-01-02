@@ -214,16 +214,30 @@ constexpr std::string_view kReadRegister = "the register";
 // How a write of one is named until it is known to change nothing.
 constexpr std::string_view kWriteRegister = "a write to a register";
 
-// Whether the one result of `assembly` is what the stack pointer has then.
-bool GivesStackPointer(const Instruction &assembly) {
+// Whether result `number` of `assembly`, or its only one, is what the stack
+// pointer has then.
+bool GivesStackPointer(const Instruction &assembly, size_t number) {
   if (assembly.callee.kind != Value::Kind::kAssembly) return false;
   // The last text is what it takes and gives. No text has a quote in it.
   std::vector<std::string_view> texts =
       absl::StrSplit(assembly.callee.name, '"');
   if (texts.size() < 2) return false;
-  std::string_view constraints = texts[texts.size() - 2];
-  return absl::ConsumePrefix(&constraints, "={rsp}") &&
-         (constraints.empty() || constraints.starts_with(','));
+  // source: LLVM's language: each result has a `=`, and nothing else has. What
+  // is stored where an address says, with a `=*`, is none of them.
+  size_t result = 0;
+  for (std::string_view constraint :
+       absl::StrSplit(texts[texts.size() - 2], ',')) {
+    if (!constraint.starts_with('=') || constraint.starts_with("=*")) continue;
+    if (result++ == number && constraint == "={rsp}") return true;
+  }
+  return false;
+}
+
+// Whether `instruction` only names a part of a value, gives it another type, or
+// stores it, and so leaves the stack pointer as it was.
+bool MovesValue(const Instruction &instruction) {
+  return instruction.code == Code::kExtractValue ||
+         instruction.code == Code::kCast || instruction.code == Code::kStore;
 }
 
 class Parser {
@@ -1386,17 +1400,30 @@ class Parser {
     return absl::OkStatus();
   }
 
-  // Clang writes to the stack pointer what the assembly right before says that
-  // it has, where C gives that assembly the register as a variable to change.
-  // That changes nothing, so it is left out, and no other write is read.
+  // Clang writes to the stack pointer what the assembly before says that it
+  // has, where C gives that assembly the register as a variable to change. The
+  // other results may be stored in between. That changes nothing, so it is left
+  // out, and no other write is read.
   absl::Status LeaveOutWrite(Instruction write, const Function &function) {
+    const Value &written = write.operands[0];
+    if (written.kind != Value::Kind::kRegister ||
+        written.type != Integer(kPointerBits)) {
+      return tokens_.Unknown(kWriteRegister);
+    }
+    std::string_view from = written.name;
+    size_t number = 0;
     const std::vector<Instruction> &before =
         function.blocks.back().instructions;
-    const Value &written = write.operands[0];
-    if (before.empty() || !GivesStackPointer(before.back()) ||
-        written.kind != Value::Kind::kRegister ||
-        written.name != before.back().result ||
-        written.type != Integer(kPointerBits)) {
+    auto assembly = before.rbegin();
+    for (; assembly != before.rend() && MovesValue(*assembly); ++assembly) {
+      if (assembly->code != Code::kExtractValue || assembly->result != from) {
+        continue;
+      }
+      from = assembly->operands[0].name;
+      number = static_cast<size_t>(assembly->indices[0]);
+    }
+    if (assembly == before.rend() || assembly->result != from ||
+        !GivesStackPointer(*assembly, number)) {
       return tokens_.Unknown(kWriteRegister);
     }
     Promise(Promised::Kind::kStackPointer, std::move(write.word), function);
