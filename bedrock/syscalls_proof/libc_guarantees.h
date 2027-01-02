@@ -5,13 +5,17 @@
 #define BEDROCK_SYSCALLS_PROOF_LIBC_GUARANTEES_H_
 
 #include <asm-generic/ioctl.h>
+#include <bits/types/sigset_t.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/mount.h>
 #include <linux/openat2.h>
 #include <linux/stat.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): struct sigaction's header
+#include <signal.h>
 #include <sys/eventfd.h>
+#include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -19,9 +23,11 @@
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -206,11 +212,18 @@ struct FillsRoom<Answer(Arguments...), kCall, kSaysSize>
   }
 };
 
+// The kernel's sigset_t, which is the start of the C library's. sigemptyset(3)
+// too sets no more of one (include/uapi/asm/signal.h, Linux v6.18; the code of
+// glibc 2.41).
+constexpr size_t kSignalBytes = sizeof(uint64_t);
+
 // What is at a pointer to one thing that is not written, whose type says how
 // much that is: no text, and no `const void *`.
 template <typename T>
 std::span<const char> BytesAt(T argument) {
-  if constexpr (std::is_same_v<T, const struct file_handle *>) {
+  if constexpr (std::is_same_v<T, const sigset_t *>) {
+    return SpanOf(reinterpret_cast<const char *>(argument), kSignalBytes);
+  } else if constexpr (std::is_same_v<T, const struct file_handle *>) {
     return SpanOf(reinterpret_cast<const char *>(argument),
                   sizeof(*argument) + argument->handle_bytes);
   } else if constexpr (std::is_pointer_v<T> &&
@@ -510,6 +523,16 @@ int LibcNameToHandleAt(int fd, CText path,
                        struct file_handle *absl_nonnull handle,
                        int *absl_nonnull mount,
                        int flags) __asm__("name_to_handle_at");
+int LibcPoll(struct pollfd *absl_nullable polled, nfds_t count,
+             int timeout) __asm__("poll");
+int LibcPthreadSigmask(int how, const sigset_t *absl_nonnull set,
+                       sigset_t *absl_nullable old) __asm__("pthread_sigmask");
+int LibcSigaction(int signal, const struct sigaction *absl_nullable action,
+                  struct sigaction *absl_nullable old) __asm__("sigaction");
+int LibcSigemptyset(sigset_t *absl_nonnull set) __asm__("sigemptyset");
+int LibcSocketpair(int domain, int type, int protocol,
+                   int *absl_nonnull pair) __asm__("socketpair");
+
 // Those that fill one struct or number.
 int LibcClockGettime(int clock, struct timespec *absl_nonnull out) __asm__(
     "clock_gettime");
@@ -1069,6 +1092,181 @@ struct Guarantee<&LibcNameToHandleAt>
     KeepCall(CallOf(Libc::kNameToHandleAt, fd, Text(path.start), handle, mount,
                     flags),
              answer, ErrorOf(answer));
+  }
+};
+// It answers the error itself too.
+template <>
+struct Guarantee<&LibcPthreadSigmask> {
+  static std::array<Bytes, 1> Changes(int /*how*/,
+                                      const sigset_t *absl_nonnull /*set*/,
+                                      sigset_t *absl_nullable /*old*/) {
+    return ErrorNumber();
+  }
+  static std::span<const char> Reads(int /*how*/,
+                                     const sigset_t *absl_nonnull set,
+                                     sigset_t *absl_nullable /*old*/) {
+    return BytesAt(set);
+  }
+  static std::span<char> Fills(int /*how*/,
+                               const sigset_t *absl_nonnull /*set*/,
+                               sigset_t *absl_nullable old) {
+    return old == nullptr ? std::span<char>() : OneOf(old).first(kSignalBytes);
+  }
+  static size_t Filled(int how, const sigset_t *absl_nonnull set,
+                       sigset_t *absl_nullable old, int answer) {
+    return answer == 0 ? Fills(how, set, old).size() : 0;
+  }
+  static bool Allows(int /*how*/, const sigset_t *absl_nonnull /*set*/,
+                     sigset_t *absl_nullable /*old*/, int answer) {
+    return answer == 0 || IsErrno(answer);
+  }
+  static void Keep(int how, const sigset_t *absl_nonnull set,
+                   sigset_t *absl_nullable old, int answer) {
+    KeepCall(CallOf(Libc::kPthreadSigmask, how, set), 0, answer);
+    std::span<char> filled = Fills(how, set, old);
+    if (answer == 0 && !filled.empty()) g_libc.filled = Load<uint64_t>(filled);
+  }
+};
+// It fails only for no set (the code of glibc 2.41).
+template <>
+struct Guarantee<&LibcSigemptyset> {
+  static std::span<char> Fills(sigset_t *absl_nonnull set) {
+    return OneOf(set).first(kSignalBytes);
+  }
+  static size_t Filled(sigset_t *absl_nonnull /*set*/, int /*answer*/) {
+    return kSignalBytes;
+  }
+  static bool Allows(sigset_t *absl_nonnull set, int answer) {
+    return answer == 0 && Load<uint64_t>(Fills(set)) == 0;
+  }
+};
+// The numbers of a struct sigaction, without what nobody sets between them.
+template <>
+struct Guarantee<&LibcSigaction> : AnswersUpTo<decltype(LibcSigaction), 0> {
+  // The handler with its mask, the flags and the restorer.
+  static constexpr size_t kNumbers = 3;
+  template <typename T>
+  static std::array<std::span<T>, kNumbers> NumbersOf(std::span<T> action) {
+    if (action.empty()) return {};
+    return {action.first(offsetof(struct sigaction, sa_mask) + kSignalBytes),
+            action.subspan(offsetof(struct sigaction, sa_flags), sizeof(int)),
+            action.subspan(offsetof(struct sigaction, sa_restorer))};
+  }
+  // The C library gives the kernel a restorer of its own.
+  static std::array<std::span<const char>, 2> Reads(
+      int /*signal*/, const struct sigaction *absl_nullable action,
+      struct sigaction *absl_nullable /*old*/) {
+    auto numbers = NumbersOf(BytesAt(action));
+    return {numbers[0], numbers[1]};
+  }
+  static std::array<std::span<char>, kNumbers> Fills(
+      int /*signal*/, const struct sigaction *absl_nullable /*action*/,
+      struct sigaction *absl_nullable old) {
+    return NumbersOf(old == nullptr ? std::span<char>() : OneOf(old));
+  }
+  static size_t Filled(int signal, const struct sigaction *absl_nullable action,
+                       struct sigaction *absl_nullable old, int answer) {
+    if (answer == -1) return 0;
+    auto [first, flags, restorer] = Fills(signal, action, old);
+    return first.size() + flags.size() + restorer.size();
+  }
+  static void Keep(int signal, const struct sigaction *absl_nullable action,
+                   struct sigaction *absl_nullable old, int answer) {
+    LibcCall call = {.function = Libc::kSigaction};
+    size_t kept = 0;
+    AddTo(call, kept, signal);
+    if (action != nullptr) {
+      AddTo(call, kept, std::bit_cast<uint64_t>(action->sa_handler));
+      AddTo(call, kept, action->sa_flags);
+      AddTo(call, kept, Load<uint64_t>(BytesAt(&action->sa_mask)));
+    }
+    KeepCall(call, answer, ErrorOf(answer));
+    if (answer == 0 && old != nullptr) {
+      g_libc.filled = std::bit_cast<uint64_t>(old->sa_handler);
+    }
+  }
+};
+
+// It says of each descriptor what is ready, or nothing
+// (fs/select.c:do_sys_poll, Linux v6.18).
+template <>
+struct Guarantee<&LibcPoll>
+    : AnswersUpTo<decltype(LibcPoll), std::numeric_limits<int>::max()> {
+  static auto Reads(struct pollfd *absl_nullable polled, nfds_t count,
+                    int /*timeout*/) {
+    return SpanOf(polled, count) | std::views::transform([](pollfd &one) {
+             return std::span<const char>(
+                 OneOf(&one).first(offsetof(struct pollfd, revents)));
+           });
+  }
+  static auto Fills(struct pollfd *absl_nullable polled, nfds_t count,
+                    int /*timeout*/) {
+    return SpanOf(polled, count) | std::views::transform([](pollfd &one) {
+             return OneOf(&one.revents);
+           });
+  }
+  static size_t Filled(struct pollfd *absl_nullable /*polled*/, nfds_t count,
+                       int /*timeout*/, int answer) {
+    return answer == -1 ? 0 : count * sizeof(pollfd::revents);
+  }
+  static bool Allows(struct pollfd *absl_nullable polled, nfds_t count,
+                     int timeout, int answer) {
+    if (!AnswersUpTo::Allows(polled, count, timeout, answer)) return false;
+    if (answer == -1) return true;
+    return std::cmp_less_equal(answer, count) &&
+           (answer != 0 ||
+            std::ranges::all_of(SpanOf(polled, count), [](const pollfd &one) {
+              return one.revents == 0;
+            }));
+  }
+  static void Keep(struct pollfd *absl_nullable polled, nfds_t count,
+                   int timeout, int answer) {
+    constexpr nfds_t kPolled = 2;  // no proof asks for more
+    LibcCall call = {.function = Libc::kPoll};
+    size_t kept = 0;
+    for (const pollfd &one : SpanOf(polled, std::min(count, kPolled))) {
+      AddTo(call, kept, one.fd);
+      AddTo(call, kept, int{one.events});
+    }
+    kept = 2 * kPolled;
+    AddTo(call, kept, count);
+    AddTo(call, kept, timeout);
+    KeepCall(call, answer, ErrorOf(answer));
+    if (answer == -1) return;
+    for (const pollfd &one : SpanOf(polled, count)) {
+      constexpr int kShort = 16;  // as many bits as `revents` has
+      g_libc.filled =
+          g_libc.filled << kShort | static_cast<uint16_t>(one.revents);
+    }
+  }
+};
+
+template <>
+struct Guarantee<&LibcSocketpair> : AnswersUpTo<decltype(LibcSocketpair), 0> {
+  static std::span<char> Fills(int /*domain*/, int /*type*/, int /*protocol*/,
+                               int *absl_nonnull pair) {
+    return SpanOf(reinterpret_cast<char *>(pair), 2 * sizeof(int));
+  }
+  static size_t Filled(int domain, int type, int protocol,
+                       int *absl_nonnull pair, int answer) {
+    return answer == 0 ? Fills(domain, type, protocol, pair).size() : 0;
+  }
+  static bool Allows(int domain, int type, int protocol, int *absl_nonnull pair,
+                     int answer) {
+    return AnswersUpTo::Allows(domain, type, protocol, pair, answer) &&
+           (answer == -1 || std::ranges::all_of(SpanOf(pair, 2), [](int fd) {
+              return fd >= 0;
+            }));
+  }
+  static void Keep(int domain, int type, int protocol, int *absl_nonnull pair,
+                   int answer) {
+    KeepCall(CallOf(Libc::kSocketpair, domain, type, protocol), answer,
+             ErrorOf(answer));
+    constexpr int kInt = 32;  // as many bits as a descriptor has
+    std::span<int> made = SpanOf(pair, 2);
+    if (answer == 0) {
+      g_libc.filled = AsNumber(made[0]) << kInt | AsNumber(made[1]);
+    }
   }
 };
 

@@ -891,10 +891,8 @@ bedrock/syscalls.cc|statmount_id_maps|bedrock-constant-comment|1
 bedrock/syscalls_proof/expect.h|<file scope>|bedrock-constant-comment|1
 bedrock/syscalls_proof/libc_calls.h|<file scope>|bedrock-constant-comment|1
 bedrock/syscalls_proof/processes.h|<file scope>|bedrock-constant-comment|6
-bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcPoll|bedrock-constant-comment|1
 bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcRecvmsg|bedrock-constant-comment|1
 bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcSendmsg|bedrock-constant-comment|1
-bedrock/syscalls_proof/proof_only/libc_stubs.cc|LibcSocketpair|bedrock-constant-comment|1
 bedrock/whole_file.h|MakeDirectory|bedrock-constant-comment|1
 third_party/debian/dpkg_status_main.cc|Run|bedrock-constant-comment|1
 third_party/debian/dpkg_status_main.cc|main|bedrock-constant-comment|1

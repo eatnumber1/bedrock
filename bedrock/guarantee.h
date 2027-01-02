@@ -40,7 +40,8 @@ namespace bedrock {
 //     static std::span<char> Fills(ARGUMENTS...);
 //     // Either may be a range of such spans, which are as one after another.
 //     // How many of the first of these are set after `answer`. Nobody knows
-//     // whether it changed the others.
+//     // whether it changed the others. It is asked before `Allows`, and so of
+//     // answers that F does not give.
 //     static size_t Filled(ARGUMENTS..., ANSWER answer);
 
 // F may be a member, `Guarantee<&C::F>`. Each of these then has the object as
