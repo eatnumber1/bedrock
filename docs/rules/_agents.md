@@ -46,7 +46,6 @@ threads.
 
 ## What protects the machine
 
-<!-- rule: process/docker-is-production -->
 <!-- rule: process/keys-stay-on-this-machine -->
 <!-- rule: process/kill-only-your-own -->
 <!-- rule: agents/no-pkill-self -->
@@ -64,7 +63,6 @@ threads.
 
 ## How we stay fast
 
-<!-- rule: process/little-process -->
 <!-- rule: agents/choose-the-model -->
 <!-- rule: style/mechanize-rules -->
 <!-- rule: process/repository-tools -->

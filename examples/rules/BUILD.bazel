@@ -9,7 +9,7 @@ agents_page(
     rules = glob(["docs/rules/*/*.md"]),
     template = "docs/rules/_agents.md",
     without = {
-        "process/docker-is-production": "Nothing here runs Docker.",
+        "process/bazel-kvm": "Nothing here starts a virtual machine.",
     },
     words = ["docs/rules/words.txt"],
 )

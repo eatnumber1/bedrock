@@ -14,12 +14,10 @@ allowed | An agent signals an orphan process. |
 forbidden | An agent runs `sed -i`. | agents/no-sed-in-place
 forbidden | An author weakens a test for speed. | process/test-weakening
 required | A commit weakens a test. A commit carries a `Weakens` line. | process/test-weakening
-forbidden | A worker coordinates another agent. | process/little-process
 required | An agent starts a worker. An agent chooses the cheapest capable model. | agents/choose-the-model
 allowed | An agent merges a pull request without the approval of russ. |
 forbidden | A reviewer reports a defect of wording. | process/one-review
 forbidden | A run uses an output base. An agent deletes the output base. | process/bazel-output-bases
-forbidden | An agent runs a Docker prune. | process/docker-is-production
 required | An author changes behaviour. An author writes a failing test. | style/test-first
 allowed | A vendored file contains a non-ASCII character. |
 forbidden | A tracked file contains a non-ASCII character. | style/ascii-only

@@ -38,9 +38,6 @@ In a rule, "dcfs" is this project.
   contain a fallback outside Bazel.
 - [No host programs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md):
   A build step must not use a host tool. A test must not use a host tool.
-- [Bazel with KVM](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-kvm.md):
-  When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
-  lacks KVM, the agent must stop the Bazel server.
 - [Build on BuildBuddy](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/build-on-buildbuddy.md):
   An agent must run Bazel with BuildBuddy. When a machine lacks the credential
   of BuildBuddy, an agent may run Bazel without BuildBuddy. The `.bazelrc` of a
@@ -120,10 +117,6 @@ In a rule, "dcfs" is this project.
 
 ## How we stay fast
 
-- [Little process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md):
-  Before an author adds a procedure, the author must delete an old procedure.
-  Work on dcfs, a test or a model should come before work on a tool. A worker
-  must not coordinate another agent.
 - [The cheapest capable model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/choose-the-model.md):
   When an agent starts a worker, the agent must choose the cheapest capable
   model. Before an agent chooses a model, the agent must read the published
@@ -145,8 +138,8 @@ rules of what you are about to do.
 
 These shared rules do not hold here:
 
-- [Docker is production](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md):
-  Nothing here runs Docker.
+- [Bazel with KVM](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-kvm.md):
+  Nothing here starts a virtual machine.
 
 ## The example's own
 
