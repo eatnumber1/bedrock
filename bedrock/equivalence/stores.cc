@@ -50,7 +50,9 @@ constexpr Origin kImage = 2;
 // It is from memory, from a call that is not followed, or of something else
 // that has a name. So it may be any but that of a variable of the function.
 constexpr Origin kElsewhere = 3;
-constexpr Origin kFirstParameter = kElsewhere + 1;
+// Of a number alone: how far the copy of a CPU is from what it is a copy of.
+constexpr Origin kDistance = 4;
+constexpr Origin kFirstParameter = kDistance + 1;
 using Origins = absl::btree_set<Origin>;
 
 // What a function and those that it calls do with an address.
@@ -108,9 +110,12 @@ bool GivesBack(std::string_view intrinsic) {
 class Reader {
  public:
   Reader(const Module &module, TypeRef type, size_t member,
-         std::span<const AddressRange> no_objects)
+         std::span<const AddressRange> no_objects,
+         std::span<const std::string> distances)
       : module_(module),
         no_objects_(no_objects),
+        distances_(distances.begin(), distances.end()),
+        are_followed_(!no_objects.empty() || !distances.empty()),
         places_(module),
         cell_(places_.Member(type, member)),
         member_(type->members[member]) {}
@@ -166,6 +171,7 @@ class Reader {
     TypeRef type;
     Origins holds = {};    // the addresses in it
     Origins numbers = {};  // the same as NumbersOf has it, if it is one number
+    bool is_open = false;  // someone else may have its address
   };
 
   // Reads each function, and again when what it calls turned out to do more.
@@ -360,13 +366,16 @@ class Reader {
 
   // What a getelementptr says of where it goes.
   struct Step {
-    bool is_named = false;      // by a member
-    bool is_to_member = false;  // through the one that is asked for
-    size_t start = 0;           // how many operands say where that begins
-    TypeRef type;               // what is there
+    bool is_named = false;       // by a member
+    bool is_to_member = false;   // through the one that is asked for
+    size_t start = 0;            // how many operands say where that begins
+    TypeRef type;                // what is there
+    std::string_view base = {};  // the variable of the program, if it is one
   };
   Step StepOf(const Instruction &step) {
     Step result = {.type = Known(step.type)};
+    const Value &base = step.operands[0];
+    if (base.kind == Value::Kind::kGlobal) result.base = base.name;
     for (size_t i = kFirstIndex + 1; i < step.operands.size(); ++i) {
       size_t member = 0;
       if (result.type->kind == Type::Kind::kStruct) {
@@ -437,12 +446,35 @@ class Reader {
       // Of an address nothing is known before all that makes it is read.
       assumed_ = {};
       for (const Block &block : function.blocks) {
+        last_stores_.clear();
         absl::c_for_each(block.instructions, [&](const Instruction &each) {
           ReadInstruction(each);
+          KeepLastStore(each);
         });
       }
     }
     assumed_by_[&function] = std::exchange(assumed_, {});
+  }
+  // What a variable of one number has is what was stored there last, if nothing
+  // else may have changed it since.
+  void KeepLastStore(const Instruction &each) {
+    if (each.code == Code::kCall || each.code == Code::kAtomic ||
+        each.code == Code::kExchange) {
+      last_stores_.clear();
+    }
+    if (each.code != Code::kStore) return;
+    auto variable = variable_of_.find(each.operands[1].name);
+    if (each.operands[1].kind != Value::Kind::kRegister ||
+        variable == variable_of_.end()) {
+      last_stores_.clear();
+      return;
+    }
+    last_stores_.erase(each.operands[1].name);
+    TypeRef type = Known(each.operands[0].type);
+    if (IsOneNumber(*VariableOf(variable->second)) &&
+        (IsNumber(type) || type->kind == Type::Kind::kPointer)) {
+      last_stores_.emplace(each.operands[1].name, &each.operands.front());
+    }
   }
   void Insert(Origins &to, const Origins &origins) {
     for (Origin origin : origins) {
@@ -480,9 +512,9 @@ class Reader {
   // What NumbersOf has for a parameter of `function`.
   Origins NumbersGiven(const Function &function, size_t i) const {
     Origins numbers;
-    if (!no_objects_.empty()) numbers.insert(NumberOrigin(function, i));
+    if (are_followed_) numbers.insert(NumberOrigin(function, i));
     // Not all who call it are known.
-    if (no_objects_.empty() || !function.is_internal ||
+    if (!are_followed_ || !function.is_internal ||
         taken_.contains(function.name)) {
       numbers.insert(kBytes);
     }
@@ -513,6 +545,7 @@ class Reader {
     TypeRef type = Known(value.type);
     if (type->kind == Type::Kind::kPointer) return OriginsOf(value);
     if (!IsNumber(type)) return {kBytes};
+    if (value.kind == Value::Kind::kGlobal) return OriginsOf(value);
     if (value.kind == Value::Kind::kNumber) {
       return NumbersFrom(value.number, value.number);
     }
@@ -527,13 +560,14 @@ class Reader {
     if (instruction.code == Code::kCast && instruction.word == "ptrtoint") {
       return NumbersOf(operands[0]);
     }
-    if (no_objects_.empty()) return {kBytes};
+    if (!are_followed_) return {kBytes};
     if (instruction.code == Code::kPhi) return NumbersOfAll(operands);
     if (instruction.code == Code::kSelect) {
       return NumbersOfAll(std::span(operands).subspan(1));
     }
-    if (instruction.code == Code::kLoad) {
-      return NumbersIn(OriginsOf(operands[0]));
+    if (instruction.code == Code::kLoad) return NumbersAt(operands[0]);
+    if (instruction.code == Code::kBinary && instruction.word == "add") {
+      return NumbersOfSum(NumbersOf(operands[0]), NumbersOf(operands[1]));
     }
     if (instruction.code == Code::kCast) return NumbersOfCast(instruction);
     if (instruction.code == Code::kCall) return NumbersOfCall(instruction);
@@ -546,6 +580,73 @@ class Reader {
   }
   static void Add(Origins &to, const Origins &more) {
     to.insert(more.begin(), more.end());
+  }
+  // Of a number that is one of `some` and one of `others` together.
+  Origins NumbersOfSum(const Origins &some, const Origins &others) {
+    // None has 0 in it: where nothing is in one, the sum may be the other.
+    if ((some.empty() && HasMoreThanDistance(others)) ||
+        (others.empty() && HasMoreThanDistance(some))) {
+      return {kBytes};
+    }
+    Origins numbers;
+    bool has_copy = some.empty() != others.empty();  // of null
+    for (Origin one : some) {
+      for (Origin other : others) {
+        Origin sum = SumOf(one, other);
+        numbers.insert(sum);
+        has_copy |= sum != kBytes;
+      }
+    }
+    if (has_copy) assumed_.always.insert("copies");
+    return numbers;
+  }
+  static Origin SumOf(Origin one, Origin other) {
+    if (one == kDistance) std::swap(one, other);
+    // Two distances lead to no copy, and an error has none.
+    bool is_copy = other == kDistance && one != kDistance && one != kImage;
+    return is_copy ? one : kBytes;
+  }
+  static bool HasMoreThanDistance(const Origins &numbers) {
+    return absl::c_any_of(numbers,
+                          [](Origin origin) { return origin != kDistance; });
+  }
+  // Of the number that lies at `address`.
+  Origins NumbersAt(const Value &address) {
+    if (IsDistance(address)) return {kDistance};
+    Origins origins = OriginsOf(address);
+    auto last = last_stores_.find(address.name);
+    if (address.kind == Value::Kind::kRegister && last != last_stores_.end() &&
+        !VariableOf(*origins.begin())->is_open) {
+      return NumbersOf(*last->second);
+    }
+    return NumbersIn(origins);
+  }
+  // Whether it is the address of a variable of `distances_`, or of a part.
+  bool IsDistance(const Value &address) const {
+    if (address.kind == Value::Kind::kGlobal) {
+      return distances_.contains(address.name);
+    }
+    auto maker = makers_.find(address.name);
+    return address.kind == Value::Kind::kRegister && maker != makers_.end() &&
+           distances_.contains(maker->second.base);
+  }
+  // The origins of the address that is made of the number `value`.
+  Origins AddressesOf(const Value &value) {
+    Origins addresses = NumbersOf(value);
+    if (addresses.erase(kDistance) != 0) addresses.insert(kBytes);
+    return addresses;
+  }
+  // Of the number that assembly gives: what it loads from a variable.
+  Origins NumbersOfAssembly(const Instruction &call) {
+    if (call.operands.size() != 1) return {kBytes};
+    const Value &operand = call.operands[0];
+    if (IsDistance(operand)) return {kDistance};
+    auto global = module_.globals.find(operand.name);
+    bool is_address = operand.kind == Value::Kind::kGlobal &&
+                      global != module_.globals.end() &&
+                      Known(global->second.type)->kind == Type::Kind::kPointer;
+    Origin origin = is_address ? kElsewhere : kBytes;
+    return {origin};
   }
   // Of the number that lies at one of `origins`.
   Origins NumbersIn(const Origins &origins) {
@@ -574,13 +675,16 @@ class Reader {
   }
   Origins NumbersOfCall(const Instruction &call) {
     if (GivesBack(call.callee.name)) return NumbersOf(call.operands[0]);
+    if (call.callee.kind == Value::Kind::kAssembly) {
+      return NumbersOfAssembly(call);
+    }
     auto known = callees_.find(&call);
     if (known == callees_.end() || !IsNumber(Known(known->second->result))) {
       return {kBytes};
     }
     const Function &callee = *known->second;
     Origins numbers;
-    for (Origin origin : {kMember, kBytes, kImage, kElsewhere}) {
+    for (Origin origin : {kMember, kBytes, kImage, kElsewhere, kDistance}) {
       if (IsReturnedAsNumber(callee, origin)) numbers.insert(origin);
     }
     for (size_t i = 0; i < callee.parameters.size(); ++i) {
@@ -651,6 +755,8 @@ class Reader {
       if (Variable *variable = VariableOf(origin)) {
         Insert(variable->holds, others);
         Insert(variable->holds, {kElsewhere});
+        is_new_ |= !variable->is_open;
+        variable->is_open = true;
       }
     }
     KeepNumbers(origins, {kBytes});
@@ -790,7 +896,7 @@ class Reader {
   }
   void ReadCast(const Instruction &cast) {
     const Value &from = cast.operands[0];
-    if (cast.word == "inttoptr") Result(cast, NumbersOf(from));
+    if (cast.word == "inttoptr") Result(cast, AddressesOf(from));
     Result(cast, OriginsOf(from));
   }
   void ReturnNumber(const std::vector<Value> &values) {
@@ -1061,8 +1167,8 @@ class Reader {
       NoteRead(MeetsAt(operand, {}), false);
     }
     Pass(call, callee, i, kFirstParameter + i, origins);
-    if (!no_objects_.empty() && IsNumber(Known(callee.parameters[i].type))) {
-      Pass(call, callee, i, NumberOrigin(callee, i), NumbersOf(operand));
+    if (are_followed_ && IsNumber(Known(callee.parameters[i].type))) {
+      Pass(call, callee, i, NumberOrigin(callee, i), AddressesOf(operand));
     }
     // What a variable holds is not followed into the function.
     NoteLeft(HeldIn(origins), AddressHere());
@@ -1088,6 +1194,8 @@ class Reader {
 
   const Module &module_;
   std::span<const AddressRange> no_objects_;
+  absl::flat_hash_set<std::string_view> distances_;
+  bool are_followed_;  // numbers
   Places places_;
   std::optional<size_t> cell_;  // of `places_`, which alone has these numbers
   TypeRef member_;
@@ -1120,6 +1228,8 @@ class Reader {
   absl::flat_hash_map<std::string_view, Step> makers_;
   absl::flat_hash_map<std::string_view, Origins> numbers_;  // see NumbersOf
   absl::flat_hash_map<std::string_view, Origin> variable_of_;
+  // By variable, in the block that is being read.
+  absl::flat_hash_map<std::string_view, const Value *absl_nonnull> last_stores_;
   std::vector<Variable> variables_;
   Origin first_variable_ = kFirstParameter;
   bool is_new_ = true;  // something in `registers_` or `variables_`
@@ -1127,9 +1237,10 @@ class Reader {
 
 }  // namespace
 
-absl::StatusOr<MemberStores> StoresOf(
-    const Module &module, std::string_view type, size_t member,
-    std::span<const AddressRange> no_objects) {
+absl::StatusOr<MemberStores> StoresOf(const Module &module,
+                                      std::string_view type, size_t member,
+                                      std::span<const AddressRange> no_objects,
+                                      std::span<const std::string> distances) {
   auto found = module.structs.find(type);
   if (found == module.structs.end() ||
       member >= found->second->members.size()) {
@@ -1140,7 +1251,7 @@ absl::StatusOr<MemberStores> StoresOf(
     return FailedPreconditionErrorBuilder()
            << "not read: " << name << ": " << why;
   }
-  Reader reader(module, found->second, member, no_objects);
+  Reader reader(module, found->second, member, no_objects, distances);
   if (reader.IsUnknown()) {
     return NotFoundErrorBuilder() << "only a base: " << type;
   }

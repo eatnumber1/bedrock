@@ -2,9 +2,10 @@
 //
 // Writes to OUT whether those that change the members of SPEC are those that it
 // lists (who_stores.h), as report_main reads it:
-//   who_stores_main PROGRAM.ll SPEC OUT [LOW-HIGH...]
-// No object lies at an address from LOW to HIGH, by who calls it.
-// It fails only if it cannot tell: that somebody else does is an answer.
+//   who_stores_main PROGRAM.ll SPEC OUT [LOW-HIGH|VARIABLE...]
+// By who calls it, no object lies at an address from LOW to HIGH, and what is
+// in VARIABLE leads from an address to the same place in the copy of a CPU. It
+// fails only if it cannot tell: that somebody else does is an answer.
 #include <cstddef>
 #include <span>
 #include <string>
@@ -13,6 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/equivalence/stores.h"
@@ -28,18 +30,24 @@ absl::Status Run(std::span<const std::string> arguments) {
   constexpr size_t kCount = 3;
   if (arguments.size() < kCount) {
     return bedrock::InvalidArgumentErrorBuilder()
-           << "PROGRAM.ll SPEC OUT [LOW-HIGH...]";
+           << "PROGRAM.ll SPEC OUT [LOW-HIGH|VARIABLE...]";
   }
   std::vector<bedrock::AddressRange> no_objects;
+  std::vector<std::string> distances;
   for (const std::string &text : arguments.subspan(kCount)) {
+    if (!absl::StartsWith(text, "0x")) {
+      distances.push_back(text);
+      continue;
+    }
     ASSIGN_OR_RETURN(bedrock::AddressRange range, bedrock::ParseRange(text));
     no_objects.push_back(range);
   }
   ASSIGN_OR_RETURN(std::string program,
                    bedrock::ReadFileToString(arguments[0]));
   ASSIGN_OR_RETURN(std::string spec, bedrock::ReadFileToString(arguments[1]));
-  ASSIGN_OR_RETURN(bedrock::WhoStores report,
-                   bedrock::FindWhoStores(program, spec, no_objects));
+  ASSIGN_OR_RETURN(
+      bedrock::WhoStores report,
+      bedrock::FindWhoStores(program, spec, no_objects, distances));
   std::string out = report.failures.empty() ? "same\n" : "not proven\n";
   for (const std::string &failure : report.failures) {
     absl::StrAppend(&out, "  ", failure, "\n");

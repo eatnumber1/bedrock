@@ -30,10 +30,11 @@ struct WhoStores {
 
 // Of the whole of `program`. `spec` has only lines `stores`, `keeps` and
 // `gives` (README.md). Assembly that has a stand-in is read as that
-// (stand_ins.h). `no_objects` is as StoresOf() has it.
+// (stand_ins.h). `no_objects` and `distances` are as StoresOf() has them.
 absl::StatusOr<WhoStores> FindWhoStores(
     std::string_view program, std::string_view spec,
-    std::span<const AddressRange> no_objects = {});
+    std::span<const AddressRange> no_objects = {},
+    std::span<const std::string> distances = {});
 
 // Of `LOW-HIGH`, each a hexadecimal number.
 absl::StatusOr<AddressRange> ParseRange(std::string_view text);
