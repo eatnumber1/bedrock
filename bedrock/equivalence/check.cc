@@ -408,7 +408,10 @@ class FunctionCheck : public Oracle {
     FailUnproven(Runner::Place(machine), what, answer);
   }
   void TakesForGranted(const Machine &machine, std::string_view what) override {
-    report_.granted[{std::string(what), machine.frames.back().function->name}]
+    const Frame &frame = machine.frames.back();
+    report_
+        .granted[{std::string(what), frame.function->name}]
+                [{frame.block, frame.next}]
         .insert(Runner::Place(machine));
   }
   absl::Status EndsWay(absl::Status status) override;
@@ -3373,7 +3376,7 @@ namespace {
 
 // The kind of what MustBe (machine.h) takes for granted, by how it says it.
 std::string_view KindOf(std::string_view what) {
-  if (absl::StrContains(what, " that depends on ")) return "unset_or_null";
+  if (absl::StrContains(what, " that depends on ")) return "unset";
   if (absl::StrContains(what, " at a multiple of ")) return "alignment";
   static constexpr std::array<std::pair<std::string_view, std::string_view>, 12>
       kKinds = {{{"something ", "unset_or_null"},
@@ -3395,27 +3398,71 @@ std::string_view KindOf(std::string_view what) {
   return "other";
 }
 
-void AddGranted(Report &report) {
-  for (const FunctionReport &function : report.functions) {
-    for (const auto &[granted, places] : function.granted) {
-      const auto &[what, in] = granted;
-      std::string_view outside = what;
-      std::string pair;
-      if (absl::ConsumePrefix(&outside, kOutside)) {
-        pair = absl::StrCat("outside ", CxxName(outside));
-      } else if (absl::ConsumePrefix(&outside, kStops)) {
-        pair = absl::StrCat("stops ", CxxName(outside));
-      } else if (what == kSetByOthers) {
-        // Who calls the claim has to see to it, wherever it is read.
-        pair = absl::StrCat("given_set ", CxxName(function.name));
-      } else {
-        pair = absl::StrCat(KindOf(what), " ", CxxName(in));
-      }
-      for (const std::string &place : places) {
-        report.Assume(pair, absl::StrCat(place, ": ", what, " is defined"));
+// What is taken for granted at each place of a pair: each place as the symbol
+// and what, and the block and the instruction.
+using PlacesOfPairs = absl::btree_map<
+    std::string,
+    absl::btree_map<std::pair<std::string, std::pair<size_t, size_t>>,
+                    absl::btree_set<std::string>>>;
+
+// A pair for each place. Only its number tells it from the others, as a name of
+// it would change with what is around it.
+void AddPairs(const PlacesOfPairs &places_of, Report &report) {
+  for (const auto &[pair, places] : places_of) {
+    size_t number = 0;
+    for (const auto &[place, each] : places) {
+      ++number;
+      std::string numbered =
+          number == 1 ? pair : absl::StrCat(pair, " #", number);
+      for (const std::string &means : each) report.Assume(numbered, means);
+    }
+  }
+}
+
+// The pair of `what`, which is of the whole of a function, if it is so. `name`
+// is of the function that is proven.
+std::optional<std::string> PairOfFunction(std::string_view what,
+                                          std::string_view name) {
+  // Who calls the claim has to see to it, wherever it is read.
+  if (what == kSetByOthers) return absl::StrCat("given_set ", CxxName(name));
+  if (absl::ConsumePrefix(&what, kOutside)) {
+    return absl::StrCat("outside ", CxxName(what));
+  }
+  if (absl::ConsumePrefix(&what, kStops)) {
+    return absl::StrCat("stops ", CxxName(what));
+  }
+  return std::nullopt;
+}
+
+// Adds to `report` what `function` takes of the whole of a function, and to
+// `places_of` the rest.
+void AddGranted(const FunctionReport &function, PlacesOfPairs &places_of,
+                Report &report) {
+  for (const auto &[granted, places] : function.granted) {
+    const auto &[what, in] = granted;
+    std::optional<std::string> of_function =
+        PairOfFunction(what, function.name);
+    for (const auto &[place, ways] : places) {
+      for (const std::string &way : ways) {
+        std::string means = absl::StrCat(way, ": ", what, " is defined");
+        if (of_function.has_value()) {
+          report.Assume(*of_function, means);
+        } else {
+          places_of[absl::StrCat(KindOf(what), " ", CxxName(in))]
+                   [{absl::StrCat(in, " ", what), place}]
+                       .insert(means);
+        }
       }
     }
   }
+}
+
+void AddGranted(Report &report) {
+  PlacesOfPairs places_of;
+  for (const FunctionReport &function : report.functions) {
+    AddGranted(function, places_of, report);
+  }
+  AddPairs(places_of, report);
 }
 
 // Fails for what is said of a block where no proof ever stops: nothing checked

@@ -1,8 +1,13 @@
 # What is left to prove (bedrock/equivalence/README.md).
 # shrink-only: lines
 alignment largest
+alignment largest #2
 alignment largest_is_kept
 given_set largest_is_kept
 memory largest
+memory largest #2
+memory largest #3
+memory largest #4
 memory largest_is_kept
+memory largest_is_kept #2
 requires largest_is_kept fits

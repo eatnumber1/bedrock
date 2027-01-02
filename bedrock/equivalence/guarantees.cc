@@ -119,8 +119,8 @@ std::vector<std::string_view> PairsOf(std::string_view report) {
 // The first pair of `report` that says something of who calls the function,
 // which its guarantee has to say in `Requires`, or that is of a kind not known
 // here. So are `memory`, `alignment` and `given_set`: what is there, where, and
-// that it is set. And so is `unset_or_null`: a byte that the function may not
-// have set is only that.
+// that it is set. And so is `unset`: a byte that the function may not have set
+// is only that.
 std::optional<std::string_view> PairOfCallers(std::string_view report) {
   // What is left to prove in the function itself, which its `todo` file has.
   constexpr std::array<std::string_view, 3> kOfItsOwn = {"call", "product",

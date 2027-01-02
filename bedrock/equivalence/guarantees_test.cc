@@ -267,9 +267,9 @@ TEST(UseGuaranteesTest, AProofTakesNothingForGranted) {
 // The report says what no caller is asked for, such as of a call outside, which
 // might free memory. What is left to prove in the function stays in its file.
 TEST(UseGuaranteesTest, AProofSaysWhatACallerWouldOwe) {
-  for (std::string_view pair :
-       {"outside h", "pointer f", "given ChangesNoMore", "other f", "new f",
-        "memory f", "alignment f", "unset_or_null f", "given_set f"}) {
+  for (std::string_view pair : {"outside h", "pointer f", "given ChangesNoMore",
+                                "other f", "new f", "memory f", "alignment f",
+                                "unset_or_null f", "unset f", "given_set f"}) {
     ProofOfGuarantee proof = Proven();
     absl::StrAppend(&proof.claims.at(1).report, "pair: ", pair, "\n");
     EXPECT_THAT(

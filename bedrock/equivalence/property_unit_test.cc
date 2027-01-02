@@ -3189,19 +3189,22 @@ TEST(PropertyTest, WhatAStandInWritesMayBeUnsetWhereItWas) {
     std::string_view address;
     std::vector<std::string_view> pairs;
   };
-  std::vector<std::string_view> all = {"alignment f", "given_set f",
-                                       "memory f",    "memory g",
-                                       "stand_in g",  "unset_or_null f"};
+  std::vector<std::string_view> all = {"alignment f", "given_set f", "memory f",
+                                       "memory g",    "stand_in g",  "unset f"};
   std::vector<std::string_view> all_set = all;
   all_set.pop_back();
+  // With what is set at %to first.
+  std::vector<std::string_view> all_twice = {
+      "alignment f", "alignment f #2", "given_set f", "memory f",
+      "memory f #2", "memory g",       "stand_in g"};
   std::vector<Case> each = {
       {.before = kSome,
        .address = "%other",
-       .pairs = {"stand_in g", "unset_or_null f"}},
+       .pairs = {"stand_in g", "unset f"}},
       {.before = kSome, .address = "%v", .pairs = {"stand_in g"}},
       {.before = kSome, .address = "%some", .pairs = all},
       {.before = with_call, .address = "%some", .pairs = all},
-      {.before = with_all, .address = "%some", .pairs = all_set},
+      {.before = with_all, .address = "%some", .pairs = all_twice},
       // A number that came before them is the address of none.
       {.before = kSome, .address = "%to", .pairs = all_set}};
   for (const auto &[before, address, pairs] : each) {
@@ -3249,8 +3252,7 @@ TEST(PropertyTest, WhatNothingSetIsUnsetAfterACall) {
                   "true f\nstand_in g\ntrusted other"));
     EXPECT_THAT(
         absl::StrCat(FailuresOf(report), absl::StrJoin(report.pairs(), "\n")),
-        testing::AnyOf(HasSubstr("what nothing set"),
-                       HasSubstr("unset_or_null f")))
+        testing::AnyOf(HasSubstr("what nothing set"), HasSubstr("unset f")))
         << then << address;
   }
 }
@@ -3325,7 +3327,7 @@ TEST(PropertyTest, AReadOfSomePartOfWhatACallMayLeaveUnsetIsAPair) {
                 "  br i1 %c, label %one, label %end\none:\n"
                 "  br label %end\nend:\n  ret i1 true\n}\n",
                 "true f\ntrusted other"));
-  EXPECT_THAT(report.pairs(), Contains("unset_or_null f"));
+  EXPECT_THAT(report.pairs(), Contains("unset f"));
 }
 
 // What `@f` gives `@change`, and what is said of that.
@@ -4612,7 +4614,7 @@ INSTANTIATE_TEST_SUITE_P(
         Paired{"PartsOfAValue",
                "define i1 @f(ptr %p) {\nentry:\n"
                "  %a = load i128, ptr %p, align 16\n  ret i1 true\n}\n",
-               {"alignment f", "given_set f", "memory f"}},
+               {"alignment f", "alignment f #2", "given_set f", "memory f"}},
         Paired{"Promised",
                "define i1 @g(ptr align 4 %p) {\nentry:\n  ret i1 true\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n"
@@ -4627,7 +4629,35 @@ INSTANTIATE_TEST_SUITE_P(
                "  %c = icmp eq i32 %a, 0\n"
                "  br i1 %c, label %one, label %other\n"
                "one:\n  ret i1 true\nother:\n  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset f"}},
+        // A use that is new must not go unseen behind one that is known.
+        Paired{"UnsetAtTwoPlaces",
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %x = alloca [4 x i32], align 4\n"
+               "  store i32 1, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+               "  %p = getelementptr i32, ptr %x, i64 %some\n"
+               "  %a = load i32, ptr %p, align 4\n"
+               "  %c = icmp eq i32 %a, 0\n"
+               "  br i1 %c, label %one, label %other\n"
+               "one:\n  ret i1 true\nother:\n"
+               "  %d = icmp eq i32 %a, 2\n"
+               "  br i1 %d, label %one, label %last\n"
+               "last:\n  ret i1 true\n}\n",
+               {"unset f", "unset f #2"}},
+        // One place, however the proof comes to it.
+        Paired{"UnsetInAFunctionCalledTwice",
+               "define void @g(i32 %a) {\nentry:\n"
+               "  %c = icmp eq i32 %a, 0\n"
+               "  br i1 %c, label %one, label %other\n"
+               "one:\n  ret void\nother:\n  ret void\n}\n"
+               "define i1 @f(i64 %n) {\nentry:\n"
+               "  %x = alloca [4 x i32], align 4\n"
+               "  store i32 1, ptr %x, align 4\n  %some = and i64 %n, 3\n"
+               "  %p = getelementptr i32, ptr %x, i64 %some\n"
+               "  %a = load i32, ptr %p, align 4\n"
+               "  call void @g(i32 %a)\n  call void @g(i32 %a)\n"
+               "  ret i1 true\n}\n",
+               {"unset g"}},
         Paired{"DeclaredOfACall",
                "define void @g() #0 {\nentry:\n  ret void\n}\n"
                "define i1 @f() {\nentry:\n  call void @g()\n  ret i1 true\n}\n"
@@ -4710,7 +4740,8 @@ INSTANTIATE_TEST_SUITE_P(
                "  store i32 2, ptr %p, align 1\n"
                "  %n = load i32, ptr %m, align 1\n"
                "  %is = icmp eq i32 %n, 1\n  ret i1 %is\n}\n",
-               {"alignment f", "field struct.a member 0", "memory f"},
+               {"alignment f", "alignment f #2", "alignment f #3",
+                "field struct.a member 0", "memory f"},
                "field struct.a 0"},
         // It calls one of them, and they are said of the members alone.
         Paired{"AnAllocatorAndAReleaser",
@@ -4725,7 +4756,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %is = icmp eq i8 %b, 0\n  ret i1 %is\n"
                "end:\n  ret i1 true\n}\n",
                {"allocator struct.a member 0", "given_set f", "memory f",
-                "pointer f", "releaser struct.a member 1"},
+                "memory f #2", "pointer f", "releaser struct.a member 1"},
                "allocator struct.a 0 0\nreleaser struct.a 1"},
         // A C++ name, as a specification may write it.
         Paired{"NameOfCpp",
@@ -5205,7 +5236,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  call void @g(ptr sret(%struct.s) align 4 %w)\n"
                "  call void @g(ptr sret(%struct.s) align 4 %v)\n"
                "  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset_or_null f", "unset_or_null f #2"}},
         Paired{"ReturnedStructAndAnyNumberAfterALoop",
                "%struct.s = type { i32, i32 }\n"
                "define void @g(ptr noalias sret(%struct.s) align 4 %r) "
@@ -5231,7 +5262,7 @@ INSTANTIATE_TEST_SUITE_P(
                "{\nentry:\n  ret void\n}\n"
                "define i1 @f(ptr %p) {\nentry:\n  call void @g(ptr %p)\n"
                "  ret i1 true\n}\n",
-               {"unset_or_null f"}},
+               {"unset_or_null f", "unset_or_null f #2", "unset_or_null f #3"}},
         Paired{"ReturnedArray",
                "define void @g(ptr sret([2 x i32]) %r) {\nentry:\n"
                "  ret void\n}\n"
@@ -5264,7 +5295,7 @@ INSTANTIATE_TEST_SUITE_P(
                "  %q = load ptr, ptr @kept, align 1\n"
                "  call void @llvm.memcpy.p0.p0.i64(ptr %v, ptr %q, i64 4, "
                "i1 false)\n  ret i1 true\n}\n",
-               {"given_set f", "memory f", "outside takes"}},
+               {"given_set f", "memory f", "memory f #2", "outside takes"}},
         // These are seen to on the way through the function.
         Paired{"DeclaredToUseNoMemory",
                "define i64 @g(i64 %a) #0 {\nentry:\n"

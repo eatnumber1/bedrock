@@ -19,6 +19,11 @@
 
 namespace bedrock {
 
+// The places of a function where a proof takes something for granted, each by
+// its block and instruction, with the ways to it.
+using PlacesInFunction =
+    absl::btree_map<std::pair<size_t, size_t>, absl::btree_set<std::string>>;
+
 struct FunctionReport {
   std::string name = {};  // the old one, and the case if there are several
   // Why the two may differ. None: they are proven to do the same.
@@ -28,9 +33,9 @@ struct FunctionReport {
   // The functions and blocks of these places, in the old version.
   absl::btree_set<std::pair<std::string, std::string>> stops = {};
   // Of a property (property.h): what may be undefined for all that is known,
-  // and the innermost function there, with each place.
-  absl::btree_map<std::pair<std::string, std::string>,
-                  absl::btree_set<std::string>>
+  // and the innermost function there. Of each, the block and the instruction of
+  // it, with how the proof came there.
+  absl::btree_map<std::pair<std::string, std::string>, PlacesInFunction>
       granted = {};
   // The functions that are taken to give what LLVM's `allocsize` says.
   absl::btree_set<std::string> sized = {};
