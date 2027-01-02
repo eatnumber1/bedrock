@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "checks/source_tree.h"
 #include "checks/tree_refusal.h"
 #include "gmock/gmock.h"
@@ -57,6 +58,41 @@ TEST(UnrunTests, ANameInABuildFileOrAWorkflowRunsIt) {
     EXPECT_THAT(RefusalsOf(kManual, path, "x = '//d:a_test'\n"), IsEmpty());
     EXPECT_THAT(RefusalsOf(kManual, path, "x = ':a_test_uml'\n"), IsEmpty());
   }
+}
+
+TEST(UnrunTests, AManualTestIsNotRunByWhatTellsOfIt) {
+  for (std::string_view path : {"BUILD", "suites.bzl", "ci.yml"}) {
+    EXPECT_THAT(RefusalsOf(kManual, path, "x = 1  # see :a_test\n"),
+                ElementsAre(StartsWith("d/BUILD.bazel:1: ")))
+        << path;
+  }
+  EXPECT_THAT(RefusalsOf(kManual, "suites.bzl", "# TODO: run :a_test again\n"),
+              ElementsAre(StartsWith("d/BUILD.bazel:1: ")));
+  EXPECT_THAT(
+      RefusalsOf(kManual, "suites.bzl", "def f():\n    \"Of :a_test.\"\n"),
+      ElementsAre(StartsWith("d/BUILD.bazel:1: ")));
+  // It may name the test, so that is for the check of its syntax to say.
+  EXPECT_THAT(RefusalsOf(kManual, "suites.bzl", "x = [':a_test'\n"), IsEmpty());
+}
+
+TEST(UnrunTests, TheTagMayBeInAConstant) {
+  for (std::string_view tags :
+       {"NOT_BUILT_NATIVELY", "SLOW", "['cpu:2'] + SLOW", "OF['slow']",
+        "LOADED", "MADE"}) {
+    std::string build =
+        absl::StrCat("x_test(\n    name = 'a_test',\n    tags = ", tags, ")\n");
+    EXPECT_THAT(RefusalsOf(build, "tags.bzl",
+                           "SLOW = ['cpu:4', 'manual']\nBIG = ['cpu:4']\n"
+                           "OF['slow'] = ['manual']\n"
+                           "load(':a.bzl', LOADED = 'MADE', A = 'B')\n"
+                           "MADE = ['cpu:4'] + LATER\nLATER = SLOW\n"),
+                ElementsAre(StartsWith(
+                    "d/BUILD.bazel:1: declares a_test with the tag manual")))
+        << tags;
+  }
+  EXPECT_THAT(RefusalsOf("x_test(name = 'a_test', tags = BIG)\n", "tags.bzl",
+                         "SLOW = ['manual']\nBIG = ['cpu:4']\n"),
+              IsEmpty());
 }
 
 TEST(UnrunTests, PassesOverWhatIsNoManualTestWithAName) {
