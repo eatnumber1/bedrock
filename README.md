@@ -26,6 +26,9 @@ table says otherwise. The header has the details.
 | `blocking_pool` | Threads for calls that block, as many as there are such calls ([design](/bedrock/blocking_pool.md)) |
 | `compute_queue` | Tasks that use a core, on the threads of a `blocking_pool`: the most urgent first, and no more together than there are cores and memory for |
 | `background_log` | A log that never makes the thread that logs wait: a thread of its own writes, and what comes too fast is lost and counted. For a program whose threads run coroutines ([design](/bedrock/background_log.md)) |
+| `handoff_queue` | Hands items from one thread to a slower one without a lock: the fast one never waits, and what finds no room is lost and counted |
+| `allowance` | Lets a burst of events pass, and then one for each so long, and counts what it held back |
+| `journal` | Entries of systemd's journal with fields of their own, and whether standard output goes there |
 | `status` | An errno in an `absl::Status` and back, builders for new errors, `LogIfFailed` for a failure that is nobody's to return |
 | `blocking` | `BlockOnPurpose`: a call that blocks a coroutine on purpose, with its reason |
 | `caller_locks_ref` | `CallerLocksRef`: a function that a method calls under its caller's locks, which the lint checks ([how](/tools/tidy_plugin/README.md#bedrock-unseen-lock-call)) |
@@ -34,6 +37,7 @@ table says otherwise. The header has the details.
 | `curl` | One request by curl, with its configuration on standard input so that a secret is in no argument or environment. `curl_quote` quotes a value of it |
 | `fork_split` | `ForkSplit`: a fork whose two processes run separate functions |
 | `termination_signals` | A flag that SIGHUP, SIGINT and SIGTERM set, for a daemon's loop, and a SIGPIPE that does not kill it |
+| `stop_signals` | SIGINT and SIGTERM as a descriptor to wait for beside others |
 | `environment` | The process's environment as a map (one variable: `syscalls::getenv`) |
 | `proc_file` | A file of `/proc` or `/sys` as a string, and the mount table |
 | `mountinfo` | A line of the mount table, taken apart |

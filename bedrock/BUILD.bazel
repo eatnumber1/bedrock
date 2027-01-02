@@ -25,6 +25,7 @@ exports_files([
 # tools/parser_proof.
 exports_files(
     [
+        "allowance.cc",
         "backing_syscalls.cc",
         "cpu_set.h",
         "compute_line.cc",
@@ -941,6 +942,147 @@ cc_library(
         "@absl//absl/container:inlined_vector",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# What may still pass of a burst of events.
+cc_library(
+    name = "allowance",
+    srcs = ["allowance.cc"],
+    hdrs = ["allowance.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/time"],
+)
+
+cc_test(
+    name = "allowance_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["allowance_test.cc"],
+    deps = [
+        ":allowance",
+        "//bedrock/testonly:fd_census_listener",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Hands items to a slower thread, without a lock.
+cc_library(
+    name = "handoff_queue",
+    hdrs = ["handoff_queue.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":syscalls",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/memory",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "handoff_queue_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["handoff_queue_test.cc"],
+    deps = [
+        ":handoff_queue",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:fd_census_listener",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Entries of systemd's journal, with fields.
+cc_library(
+    name = "journal",
+    srcs = ["journal.cc"],
+    hdrs = ["journal.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":span_of",
+        ":status",
+        ":syscalls",
+        ":syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "journal_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["journal_test.cc"],
+    deps = [
+        ":journal",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:fd_census_listener",
+        "//bedrock/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# SIGINT and SIGTERM as a descriptor.
+cc_library(
+    name = "stop_signals",
+    srcs = ["stop_signals.cc"],
+    hdrs = ["stop_signals.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "stop_signals_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stop_signals_test.cc"],
+    deps = [
+        ":stop_signals",
+        ":syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:fd_census_listener",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "syscalls_mlockall_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["syscalls_mlockall_test.cc"],
+    # Their mlockall(2) does nothing.
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":status",
+        ":syscalls",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
