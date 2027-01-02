@@ -35,6 +35,7 @@ namespace bedrock::sqlite3 {
 
 class Connection;
 class Database;
+class StateNumber;
 class Statement;
 struct ConnectionFactory;
 struct ConnectionState;
@@ -429,9 +430,17 @@ class Connection {
   // The failure of a checkpoint, kept if it is one of the storage.
   absl::Status CheckpointFailure();
 
+  // ReadTransaction() in its parts, for a Database, which runs more than one
+  // body in a transaction. The state is that of BeginRead(). EndRead() may be
+  // tried again if it is not OK.
+  absl::Status BeginRead();
+  absl::Status RunInRead(absl::FunctionRef<absl::Status()> body);
+  absl::Status EndRead();
+
   // For a Database, whose commits others read beside. From now on no commit
-  // copies the log.
-  void LeaveLogToDatabase();
+  // copies the log, and `number` has its BeforeShown() before one can be seen.
+  // Only for an only_writer, which it outlives.
+  void LeaveLogToDatabase(StateNumber &number);
   // Whether a commit has found the log at its threshold, and CopyLog() has not
   // been OK since.
   bool LogIsDue() const;

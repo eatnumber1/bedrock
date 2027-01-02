@@ -1362,6 +1362,14 @@ cc_library(
     deps = ["@absl//absl/base:nullability"],
 )
 
+# The number of a database's newest state (sqlite_state_number.h).
+cc_library(
+    name = "sqlite_state_number",
+    hdrs = ["sqlite_state_number.h"],
+    visibility = [":__subpackages__"],
+    deps = ["@absl//absl/base:core_headers"],
+)
+
 # SQLite with statuses for errors (sqlite.h). A project that proves its use of
 # it needs the source.
 exports_files(
@@ -1380,6 +1388,7 @@ cc_library(
     deps = [
         ":ret_check",
         ":span_of",
+        ":sqlite_state_number",
         ":status",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
@@ -1489,6 +1498,7 @@ cc_library(
     deps = [
         ":not_held",
         ":sqlite",
+        ":sqlite_state_number",
         ":status",
         ":syscalls_process",
         "//third_party/sqlite:patched",
@@ -1512,6 +1522,7 @@ cc_test(
     srcs = ["sqlite_database_test.cc"],
     deps = [
         ":backing_syscalls",
+        ":cpu_set",
         ":sqlite",
         ":sqlite_database",
         ":status",
@@ -1520,12 +1531,15 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@sqlite//:sqlite3",

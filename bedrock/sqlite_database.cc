@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <list>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "absl/synchronization/mutex.h"
 #include "bedrock/not_held.h"
 #include "bedrock/sqlite.h"
+#include "bedrock/sqlite_state_number.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls_process.h"
 #include "sqlite3.h"
@@ -62,10 +64,15 @@ struct ABSL_CACHELINE_ALIGNED Reader {
   absl::Mutex mutex;
   // Whether a body has the connection.
   bool is_taken ABSL_GUARDED_BY(mutex) = false;
-  // The bodies that have ended.
-  uint64_t ended ABSL_GUARDED_BY(mutex) = 0;
-  // For who has taken the reader. Opened by the first.
+  // Whether who gives it back ends its transaction, as EndRead() waits for it.
+  bool must_end ABSL_GUARDED_BY(mutex) = false;
+  // The next two are for who has taken the reader, or who holds the mutex while
+  // nobody has. The first body opens the connection. Its transaction stays open
+  // for the next body, which goes on with it if its state is still the newest.
   Connection connection;
+  // Of the open transaction's state (StateNumber::OfSnapshot), or kNone if it
+  // has none.
+  uint64_t number = StateNumber::kNone;
 };
 
 // Whether the caller got the reader. It gives it back.
@@ -74,27 +81,15 @@ bool Take(Reader &reader) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!reader.mutex) {
   return !std::exchange(reader.is_taken, true);
 }
 
-void GiveBack(Reader &reader) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!reader.mutex) {
-  absl::MutexLock lock(reader.mutex);
-  reader.is_taken = false;
-  ++reader.ended;
-}
-
-// Returns once the body that has the reader, if any, has ended. Others may have
-// begun since.
-void WaitForBody(Reader &reader) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!reader.mutex) {
-  absl::MutexLock lock(reader.mutex);
-  if (!reader.is_taken) return;
-  auto is_over = [&reader, before = reader.ended]() ABSL_SHARED_LOCKS_REQUIRED(
-                     reader.mutex) { return reader.ended != before; };
-  reader.mutex.Await(absl::Condition(&is_over));
-}
-
 }  // namespace
 
 absl::StatusOr<Statement *absl_nonnull> Snapshot::Prepared(
     std::string_view sql) const {
   return connection_.Prepared(sql);
+}
+
+uint64_t Snapshot::Number() const {
+  return number_.has_value() ? *number_ : numbers_.Alone();
 }
 
 absl::Status Transaction::Exec(std::string_view sql) {
@@ -120,7 +115,9 @@ struct Database::State {
   State(ConnectionFactory readers, Connection writes, size_t cpus)
       : factory_(std::move(readers)),
         writer_(std::move(writes)),
-        of_cpu_(cpus) {}
+        of_cpu_(cpus) {
+    writer_.LeaveLogToDatabase(number_);
+  }
 
   State(const State &) = delete;
   State &operator=(const State &) = delete;
@@ -147,8 +144,20 @@ struct Database::State {
   // A thread that reads takes the reader of its CPU, which is taken only if its
   // thread lost the CPU inside a body.
   Reader &TakeOne() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!more_mutex_);
-  // Returns once each read that had begun before the call has ended.
-  void WaitForReads() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!more_mutex_);
+  // Ends the transaction. If it stays open, for want of memory, the next to ask
+  // tries again.
+  static void EndTransaction(Reader &reader);
+  static void GiveBack(Reader &reader)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!reader.mutex);
+  // Returns once the transaction that the reader has open, if any, has ended,
+  // after the body that is in it. Others may have begun since.
+  static void EndRead(Reader &reader)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!reader.mutex);
+  // Has the reader, which the caller has taken, in a transaction whose state is
+  // the newest.
+  absl::Status BeginIfOld(Reader &reader);
+  // Returns once each transaction that had begun before the call has ended.
+  void EndReads() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!more_mutex_);
   absl::Status WriteAlone(absl::FunctionRef<absl::Status(Transaction &)> body,
                           Durability durability)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(write_mutex_, !more_mutex_);
@@ -165,6 +174,8 @@ struct Database::State {
   // The first failure. Written once, before `has_failed_` is set.
   absl::Status failure_;
   std::atomic<bool> has_failed_ = false;
+  // Of the newest state. Only who writes changes it.
+  StateNumber number_;
 
   std::vector<Reader> of_cpu_;
   absl::Mutex more_mutex_;
@@ -176,13 +187,30 @@ absl::Status Database::State::Read(
     absl::FunctionRef<absl::Status(const Snapshot &)> body) {
   Reader &reader = TakeOne();
   absl::Cleanup give_back = [&reader] { GiveBack(reader); };
+  RETURN_IF_ERROR(BeginIfOld(reader));
+  Snapshot snapshot(reader.connection, number_, reader.number);
+  InBody in_body;
+  return reader.connection.RunInRead([&] { return body(snapshot); });
+}
+
+absl::Status Database::State::BeginIfOld(Reader &reader) {
   Connection &connection = reader.connection;
   if (connection.Get() == nullptr) {
     ASSIGN_OR_RETURN(connection, factory_.Open());
   }
-  Snapshot snapshot(connection);
-  InBody in_body;
-  return connection.ReadTransaction([&] { return body(snapshot); });
+  // SQLite ends it by itself after some failures.
+  if (ABSL_PREDICT_TRUE(connection.InTransaction() &&
+                        number_.IsNewest(reader.number))) {
+    return absl::OkStatus();
+  }
+  EndTransaction(reader);
+  // One that fails to begin may be open all the same, and would take its state
+  // in the middle of a body.
+  reader.number = StateNumber::kNone;
+  uint64_t now = number_.Now();
+  RETURN_IF_ERROR(connection.BeginRead());
+  reader.number = number_.OfSnapshot(now);
+  return absl::OkStatus();
 }
 
 Reader &Database::State::TakeOne() {
@@ -200,8 +228,35 @@ Reader &Database::State::TakeOne() {
   return reader;
 }
 
-void Database::State::WaitForReads() {
-  for (Reader &reader : of_cpu_) WaitForBody(reader);
+void Database::State::EndTransaction(Reader &reader) {
+  if (reader.connection.Get() == nullptr ||
+      !reader.connection.InTransaction()) {
+    return;
+  }
+  LogIfFailed(reader.connection.EndRead(), "the end of a read of a database");
+}
+
+void Database::State::GiveBack(Reader &reader) {
+  absl::MutexLock lock(reader.mutex);
+  if (std::exchange(reader.must_end, false)) EndTransaction(reader);
+  reader.is_taken = false;
+}
+
+void Database::State::EndRead(Reader &reader) {
+  absl::MutexLock lock(reader.mutex);
+  if (!reader.is_taken) {
+    EndTransaction(reader);
+    return;
+  }
+  reader.must_end = true;
+  auto has_ended = [&reader]() ABSL_SHARED_LOCKS_REQUIRED(reader.mutex) {
+    return !reader.must_end;
+  };
+  reader.mutex.Await(absl::Condition(&has_ended));
+}
+
+void Database::State::EndReads() {
+  for (Reader &reader : of_cpu_) EndRead(reader);
   // Not with the mutex, which a read may want that is not waited for.
   std::vector<Reader *> others;
   {
@@ -209,7 +264,7 @@ void Database::State::WaitForReads() {
     others.reserve(more_.size());
     for (Reader &reader : more_) others.push_back(&reader);
   }
-  for (Reader *reader : others) WaitForBody(*reader);
+  for (Reader *reader : others) EndRead(*reader);
 }
 
 absl::Status Database::State::CopyLog() {
@@ -217,17 +272,17 @@ absl::Status Database::State::CopyLog() {
   // last one and it gets none to move there (walTryBeginRead in wal.c, SQLite
   // 3.53.4), and would hold the copy back. After this, only the highest of the
   // older marks is still shared.
-  WaitForReads();
+  EndReads();
   // So the writer puts one at the last commit, unless another thread is about
-  // to, and after the next wait one is there. Who begins then takes that.
+  // to, and after the next call one is there. Who begins then takes that.
   RETURN_IF_ERROR(writer_.Exec("PRAGMA schema_version"));
-  WaitForReads();
-  // Who began during that wait may have missed it.
-  WaitForReads();
+  EndReads();
+  // Who began during that call may have missed it.
+  EndReads();
   RETURN_IF_ERROR(writer_.CopyLog());
   // Who reads the log and not yet the database alone would keep the next commit
   // from beginning a new one (walRestartLog).
-  WaitForReads();
+  EndReads();
   return absl::OkStatus();
 }
 
@@ -246,12 +301,14 @@ absl::Status Database::State::WriteAlone(
   RETURN_IF_ERROR(StorageFailure());
   // The last Write() could not copy it.
   if (writer_.LogIsDue()) RETURN_IF_ERROR(CopyLog());
+  absl::Status status = absl::OkStatus();
   {
-    Transaction transaction(writer_);
+    Transaction transaction(writer_, number_, /*number=*/std::nullopt);
     InBody in_body;
-    RETURN_IF_ERROR(
-        writer_.Transaction([&] { return body(transaction); }, durability));
+    status = writer_.Transaction([&] { return body(transaction); }, durability);
   }
+  number_.AfterShown();
+  RETURN_IF_ERROR(status);
   if (!writer_.LogIsDue()) return absl::OkStatus();
   // What is committed stays so if this fails.
   LogIfFailed(CopyLog(),
@@ -333,7 +390,6 @@ absl::StatusOr<Database> Database::Open(
   }
   RETURN_IF_ERROR(prepare(writer));
   RETURN_IF_ERROR(writer.StorageFailure());
-  writer.LeaveLogToDatabase();
   return Database(std::make_unique<State>(
       std::move(factory), std::move(writer),
       std::max(std::thread::hardware_concurrency(), 1U)));

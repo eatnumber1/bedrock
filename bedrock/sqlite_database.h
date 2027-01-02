@@ -18,6 +18,8 @@
 
 namespace bedrock::sqlite3 {
 
+class StateNumber;
+
 // One state of a database, to read: what Database::Read() gives its body. Who
 // only reads takes a `const Snapshot &`, and so can also read for who writes.
 class Snapshot {
@@ -33,14 +35,26 @@ class Snapshot {
   // left in the middle of its rows.
   absl::StatusOr<Statement *absl_nonnull> Prepared(std::string_view sql) const;
 
+  // Two snapshots of one Database with the same number show the same state: who
+  // kept what it found in one need not read it again in the other. Where the
+  // numbers differ the state may still be the same. A Transaction has another
+  // one at each call.
+  uint64_t Number() const;
+
  protected:
-  explicit Snapshot(Connection &connection ABSL_ATTRIBUTE_LIFETIME_BOUND)
-      : connection_(connection) {}
+  // Without a `number` each Number() is another one of `numbers`.
+  Snapshot(Connection &connection ABSL_ATTRIBUTE_LIFETIME_BOUND,
+           StateNumber &numbers ABSL_ATTRIBUTE_LIFETIME_BOUND,
+           std::optional<uint64_t> number)
+      : connection_(connection), numbers_(numbers), number_(number) {}
 
   Connection &connection_;
 
  private:
   friend class Database;
+
+  StateNumber &numbers_;
+  const std::optional<uint64_t> number_;
 };
 
 // The transaction of a Database::Write(), for its body. As a Snapshot it shows
