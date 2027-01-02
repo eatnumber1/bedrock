@@ -120,8 +120,10 @@ TEST_F(CommandsTest, AComparisonIsWritten) {
                     HasSubstr("may differ: member 0 of struct.a may be 6"),
                     HasSubstr("pair: field struct.a member 0\nassumed: "),
                     HasSubstr(" questions\n")));
-  ASSERT_THAT(WriteStringToFile(In("left"), "field struct.a member 0\n"),
-              IsOk());
+  ASSERT_THAT(
+      WriteStringToFile(In("left"),
+                        "# shrink-only: lines\nfield struct.a member 0\n"),
+      IsOk());
   ASSERT_OK_AND_ASSIGN(
       done, Execute(REPORT_PATH, {"property", In("out"), In("left")}));
   EXPECT_EQ(done.code, 0) << done.output;
@@ -771,6 +773,10 @@ TEST_F(CommandsTest, WhatAPropertyAssumesIsInItsFile) {
       "# shrink-only: lines\n\nmemory std::get(int*)\n";
   ASSERT_OK_AND_ASSIGN(Outcome done, judge("assumes", kFile));
   EXPECT_EQ(done.code, 0) << done.output;
+  // A list that could grow without a word.
+  ASSERT_OK_AND_ASSIGN(
+      done, judge("assumes", "# shrink-only: no\n\nmemory std::get(int*)\n"));
+  EXPECT_THAT(done, Fails("the file has no line: # shrink-only: lines\n"));
   // A new assumption, an atomic among them, and a line for none.
   ASSERT_OK_AND_ASSIGN(done, judge("assumes", "# shrink-only: lines\n"));
   EXPECT_THAT(done, Fails("not in the file: memory std::get(int*)\n"));
@@ -891,7 +897,7 @@ constexpr std::string_view kGuaranteed =
     "define i32 @s(i32 %a) {\nentry:\n  ret i32 %a\n}\n";
 constexpr std::string_view kItsClaims =
     "@_ZN7bedrock8ClaimsOfIXadL_Z1hEEE6kNamesE = constant %n "
-    "{ ptr @h, ptr @s, ptr @k, ptr @c, ptr @w }\n";
+    "{ ptr @h, ptr @s, ptr @k, ptr @c, ptr @w, ptr @n }\n";
 constexpr std::string_view kItsCaller =
     "@_ZN7bedrock10StandInForIXadL_Z1hEEE6kNamesE = constant %n "
     "{ ptr @h, ptr @s }\n"
@@ -914,15 +920,24 @@ TEST_F(CommandsTest, AStandInIsUsedOnlyWithItsProofs) {
   ASSERT_OK_AND_ASSIGN(Outcome done, run("claims", {"claims", "named"}));
   EXPECT_EQ(done.code, 0) << done.output;
   std::vector<std::string> proofs = {"named"};
-  for (std::string_view claim :
-       {"KeepsItsGuarantee", "ChangesNoMore", "SetsWhatItChanges"}) {
+  for (std::string_view claim : {"KeepsItsGuarantee", "ChangesNoMore",
+                                 "SetsWhatItChanges", "NeverAnswers"}) {
     std::string spec = absl::StrCat(claim, "_spec");
     std::string report = absl::StrCat(claim, "_report");
-    ASSERT_THAT(WriteStringToFile(In(spec), absl::StrCat("true ", claim)),
-                IsOk());
-    ASSERT_THAT(WriteStringToFile(In(report), absl::StrCat("same\nsame ", claim,
-                                                           ": 1 places\n")),
-                IsOk());
+    bool is_disproved = claim == "NeverAnswers";
+    ASSERT_THAT(
+        WriteStringToFile(
+            In(spec),
+            absl::StrCat("true ", claim,
+                         is_disproved ? "\nfrom_entry NeverAnswers" : "")),
+        IsOk());
+    ASSERT_THAT(
+        WriteStringToFile(
+            In(report),
+            is_disproved ? "not proven\n  NeverAnswers/entry: "
+                           "the results differ: 1 and 0\n"
+                         : absl::StrCat("same\nsame ", claim, ": 1 places\n")),
+        IsOk());
     proofs.insert(proofs.end(), {spec, report});
   }
   // How each command is called, and where its proofs begin.

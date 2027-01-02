@@ -3,7 +3,8 @@
 // Judges a report of equivalence_main, or of mutants_main (equivalence.bzl):
 //   same REPORT                   it is proven, and takes nothing for granted
 //   property REPORT FILE          it is proven, and its pairs are FILE's lines
-//                                 but `#` ones
+//                                 but `#` ones, of which one makes it a list
+//                                 that no commit may grow without saying so
 //   mutants REPORT NAME...        the changes NAME, no others, are not found
 //   disproved REPORT CLAIM CHECK  CLAIM alone fails, in a case of the solver,
 //                                 by CHECK, a part of what is said of it
@@ -40,6 +41,8 @@ constexpr size_t kNames = 3;
 constexpr std::string_view kNotFound = "not found: ";
 constexpr std::string_view kNotProven = "not proven ";
 constexpr std::string_view kSame = "same ";
+// source: grows/grows.h: each line of the file is a row that is owed for.
+constexpr std::string_view kShrinkOnly = "# shrink-only: lines";
 // What check.cc writes behind a failure that it knows no case of.
 constexpr std::string_view kNoAnswer = "(the solver has no answer)";
 
@@ -89,6 +92,15 @@ bool IsProperty(std::string_view report, std::string_view file) {
     absl::PrintF("no longer assumed, delete it from the file: %s\n", line);
   }
   return added.empty() && stale.empty();
+}
+
+// Whether `file` is such a list. Says so if it is not: a proof of a caller
+// rests on what is in it, and names this proof alone.
+bool IsShrinkOnly(std::string_view file) {
+  std::vector<std::string_view> lines = absl::StrSplit(file, '\n');
+  if (absl::c_linear_search(lines, kShrinkOnly)) return true;
+  absl::PrintF("the file has no line: %s\n", kShrinkOnly);
+  return false;
 }
 
 // Whether the lines name just what `expected` has, and one change was found.
@@ -189,7 +201,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
       absl::PrintF("%s\n", file.status().ToString());
       return 1;
     }
-    is_right = IsProperty(*report, *file);
+    is_right = IsShrinkOnly(*file) && IsProperty(*report, *file);
   } else {
     is_right = IsRight(arguments[kKind], *report, {names.begin(), names.end()});
   }

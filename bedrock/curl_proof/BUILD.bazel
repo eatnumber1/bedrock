@@ -51,6 +51,7 @@ guarantee_proof(
     specs = {
         "ChangesNoMore": "proof_only/quote_frame.txt",
         "KeepsItsGuarantee": "proof_only/quote_size.txt",
+        "NeverAnswers": "proof_only/quote_answers.txt",
         "SetsWhatItChanges": "proof_only/quote_size.txt",
     },
     todos = {

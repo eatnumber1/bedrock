@@ -17,10 +17,19 @@ load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//bedrock/equivalence:equivalence.bzl", "guarantees_proven_test")
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load(":bitcode.bzl", "bitcode_transition", "link", "link_only_needed", "objects_of", "own_objects")
+load(
+    ":bitcode.bzl",
+    "NOT_BUILT_NATIVELY",
+    "bitcode_transition",
+    "link",
+    "link_only_needed",
+    "objects_of",
+    "own_objects",
+)
 load(":crux.bzl", "crux_module", "crux_run")
 load(":log_stubs.bzl", "LOG_STUBS")
 load(":proved_test.bzl", "ERRNOS_NOT_INLINED", "EVERY_PROOF_STUBS", "replaced_names_test")
+load(":rests_on.bzl", "RestsOnInfo", "label_name")
 load(":verdict_test.bzl", "verdict_test")
 
 # The function of guaranteed.h's checks at which crux begins.
@@ -43,6 +52,8 @@ _GuaranteesInfo = provider(
     doc = "The guarantees of the functions of a library.",
     fields = {
         "below": "depset of File, the stand-ins of the libraries it needs",
+        "libraries": "depset of Label, it and those it needs, if they have any",
+        "outputs": "the compilation outputs of `own`, None without any",
         "own": "list of File, the stand-ins of its own functions",
         "proof": "list of File, the bitcode of the checks; empty without any",
         "vacuity": "the same, which is to find that all can be kept",
@@ -74,6 +85,9 @@ def _compile(target, ctx, source, name, defines):
         local_defines = defines,
         srcs = [source],
     )
+    return outputs
+
+def _objects(outputs):
     return outputs.pic_objects or outputs.objects
 
 def _guarantees_impl(target, ctx):
@@ -83,11 +97,18 @@ def _guarantees_impl(target, ctx):
         for dep in deps
         if _GuaranteesInfo in dep
     ])
+    libraries = [
+        dep[_GuaranteesInfo].libraries
+        for dep in deps
+        if _GuaranteesInfo in dep
+    ]
     if ctx.attr._guarantee.label not in [dep.label for dep in deps]:
         return [_GuaranteesInfo(
             proof = [],
             vacuity = [],
             own = [],
+            outputs = None,
+            libraries = depset(transitive = libraries),
             below = below,
             stand_ins = below,
         )]
@@ -115,23 +136,28 @@ def _guarantees_impl(target, ctx):
         outputs = [source],
         mnemonic = "GuaranteeCode",
     )
-    own = _compile(
+    outputs = _compile(
         target,
         ctx,
         source,
         "stand_ins",
         ["BEDROCK_PROOF", "BEDROCK_STAND_INS"],
     )
+    own = _objects(outputs)
     return [_GuaranteesInfo(
-        proof = _compile(target, ctx, source, "guarantees", ["BEDROCK_PROOF"]),
-        vacuity = _compile(
+        proof = _objects(
+            _compile(target, ctx, source, "guarantees", ["BEDROCK_PROOF"]),
+        ),
+        vacuity = _objects(_compile(
             target,
             ctx,
             source,
             "vacuity",
             ["BEDROCK_PROOF", "VACUITY"],
-        ),
+        )),
         own = own,
+        outputs = outputs,
+        libraries = depset([target.label], transitive = libraries),
         below = below,
         stand_ins = depset(own, transitive = [below]),
     )]
@@ -243,18 +269,21 @@ def _list_impl(ctx):
     library = ctx.attr.library[0]
     [stand_ins] = library[_GuaranteesInfo].own
     stand_ins = _as_text(ctx, stand_ins)
-    module = _as_text(ctx, ctx.file.module)
     own = [_as_text(ctx, file) for file in own_objects([library])]
+    arguments = []
+    inputs = own + [stand_ins]
+    if ctx.file.module:
+        module = _as_text(ctx, ctx.file.module)
+        arguments = ["--module=" + module.path, "--entry=" + _ENTRY]
+        inputs.append(module)
     out = ctx.actions.declare_file(ctx.label.name + ".txt")
     ctx.actions.run(
         executable = ctx.executable._list,
-        arguments = [
+        arguments = arguments + [
             "--stand_ins=" + stand_ins.path,
-            "--module=" + module.path,
-            "--entry=" + _ENTRY,
             "--output=" + out.path,
         ] + [file.path for file in own],
-        inputs = own + [stand_ins, module],
+        inputs = inputs,
         outputs = [out],
         mnemonic = "GuaranteeList",
     )
@@ -263,56 +292,95 @@ def _list_impl(ctx):
         runfiles = ctx.runfiles([out]),
     )]
 
-_LIST_ATTRS = {
-    # For bitcode_transition.
-    "asserts": attr.bool(default = True),
-    "flags": attr.string_list(),
-    "library": attr.label(
-        providers = [CcInfo],
-        aspects = [_guarantees],
-        cfg = bitcode_transition,
-    ),
-    "module": attr.label(allow_single_file = True),
-    "not_inlined": attr.string_list(default = ERRNOS_NOT_INLINED),
-    "_allowlist_function_transition": attr.label(
-        default = (
-            "@bazel_tools//tools/allowlists/function_transition_allowlist"
-        ),
-    ),
-    "_dis": attr.label(
-        default = str(Label("@llvm_release//:bin/llvm-dis")),
-        executable = True,
-        cfg = "exec",
-        allow_single_file = True,
-    ),
-    "_dis_files": attr.label(
-        default = str(Label("@llvm_release//:llvm-dis")),
-        cfg = "exec",
-    ),
-    "_list": attr.label(
-        default = "//bedrock/proof:guarantee_list",
-        executable = True,
-        cfg = "exec",
-    ),
-}
-
 _guarantee_list = rule(
     implementation = _list_impl,
-    attrs = _LIST_ATTRS,
+    attrs = {
+        # For bitcode_transition.
+        "asserts": attr.bool(default = True),
+        "flags": attr.string_list(),
+        "library": attr.label(
+            providers = [CcInfo],
+            aspects = [_guarantees],
+            cfg = bitcode_transition,
+        ),
+        "module": attr.label(allow_single_file = True),
+        "not_inlined": attr.string_list(default = ERRNOS_NOT_INLINED),
+        "_allowlist_function_transition": attr.label(
+            default = (
+                "@bazel_tools//tools/allowlists/function_transition_allowlist"
+            ),
+        ),
+        "_dis": attr.label(
+            default = str(Label("@llvm_release//:bin/llvm-dis")),
+            executable = True,
+            cfg = "exec",
+            allow_single_file = True,
+        ),
+        "_dis_files": attr.label(
+            default = str(Label("@llvm_release//:llvm-dis")),
+            cfg = "exec",
+        ),
+        "_list": attr.label(
+            default = "//bedrock/proof:guarantee_list",
+            executable = True,
+            cfg = "exec",
+        ),
+    },
 )
 
-def _stand_ins_impl(ctx):
-    library = ctx.attr.library[0]
-    [stand_ins] = library[_GuaranteesInfo].own
-    return [DefaultInfo(files = depset([_as_text(ctx, stand_ins)]))]
+def _with_stand_ins_impl(ctx):
+    library = ctx.attr.library
+    guarantees = library[_GuaranteesInfo]
+    if not guarantees.outputs:
+        fail("%s: %s has no //bedrock:guarantee in its deps" %
+             (ctx.label, library.label))
+    cc_toolchain = find_cpp_toolchain(ctx)
+    deps = [dep[CcInfo] for dep in [library] + ctx.attr.deps]
+    linking, _ = cc_common.create_linking_context_from_compilation_outputs(
+        actions = ctx.actions,
+        name = ctx.label.name,
+        cc_toolchain = cc_toolchain,
+        compilation_outputs = guarantees.outputs,
+        disallow_dynamic_library = True,
+        feature_configuration = cc_common.configure_features(
+            ctx = ctx,
+            cc_toolchain = cc_toolchain,
+            requested_features = ctx.features,
+            unsupported_features = ctx.disabled_features,
+        ),
+        linking_contexts = [dep.linking_context for dep in deps],
+    )
+    return [CcInfo(linking_context = linking)]
 
-# The text of the stand-ins of the guarantees of `library`.
-_stand_ins_text = rule(
-    implementation = _stand_ins_impl,
+# `library` and the stand-ins of its guarantees, as one to link.
+_with_stand_ins = rule(
+    implementation = _with_stand_ins_impl,
     attrs = {
-        name: attribute
-        for name, attribute in _LIST_ATTRS.items()
-        if name not in ["module", "_list"]
+        "deps": attr.label_list(
+            doc = "What the stand-ins need.",
+            providers = [CcInfo],
+        ),
+        "library": attr.label(providers = [CcInfo], aspects = [_guarantees]),
+    },
+    fragments = ["cpp"],
+    toolchains = use_cc_toolchain(),
+)
+
+def _rests_on_impl(ctx):
+    own = ctx.attr.library.label
+    lines = [
+        "{0} is proved by {0}_guarantees_test".format(label_name(label))
+        for label in ctx.attr.library[_GuaranteesInfo].libraries.to_list()
+        if label != own
+    ]
+    out = ctx.actions.declare_file(ctx.label.name + ".txt")
+    ctx.actions.write(out, "".join([line + "\n" for line in lines]))
+    return [DefaultInfo(files = depset([out])), RestsOnInfo(lines = lines)]
+
+_guarantees_rest_on = rule(
+    implementation = _rests_on_impl,
+    attrs = {
+        "library": attr.label(providers = [CcInfo], aspects = [_guarantees]),
     },
 )
 
@@ -347,6 +415,31 @@ def guarantees_run(name, library, check):
         entry = _ENTRY,
     )
 
+def _list_test(name, library, unproved, may_use, module = None):
+    """NAME_list_test of `library`, without `module` of its functions alone."""
+    _guarantee_list(
+        name = name + "_list",
+        testonly = True,
+        library = ":" + library,
+        module = module,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    cc_test(
+        name = name + "_list_test",
+        size = "small",
+        timeout = "short",
+        data = [":" + name + "_list"],
+        deps = [_package_label("guarantee_list_test_lib")],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        args = [
+            "'--globals=" +
+            " ".join(may_use.pop(library, {}).keys()) + "'",
+            "--list=$(rootpath :%s_list)" % name,
+            "'--no_guarantee=" +
+            " ".join(unproved.pop(library, {}).keys()) + "'",
+        ],
+    )
+
 def guarantees_here(
         replaced = {},
         no_guarantee = {},
@@ -375,8 +468,14 @@ def guarantees_here(
     crux proves no guarantee that says what a function needs or changes. A
     LIBRARY with such a one is in `proved_apart`, with the labels of the
     guarantee_proofs of all that it has (bedrock/equivalence/equivalence.bzl).
-    Of it there is only LIBRARY_guarantees_test, which passes if they are
-    proven. What a proof there takes for granted is in its report.
+    LIBRARY_guarantees_test then passes if they are proven of the functions and
+    the guarantees that LIBRARY has, and a call of each can come back. Its
+    report has a line `left:` for what they leave to prove. Of it there is
+    LIBRARY_guarantees_list_test too, but for the variables: a function that
+    changes one does not keep the guarantee, and it may have any value.
+
+    LIBRARY_guarantees_rests_on.txt has a line for each library of whose
+    guarantees the proof has the stand-ins, with the test that proves them.
 
     Put it after the libraries in a BUILD file: it reads the targets so far.
     """
@@ -407,20 +506,31 @@ def guarantees_here(
                  (library["name"], library["kind"]) +
                  "not proved; fix: put them in a cc_library")
         name = library["name"] + "_guarantees"
+        _guarantees_rest_on(
+            name = name + "_rests_on",
+            testonly = True,
+            library = ":" + library["name"],
+        )
         if library["name"] in apart:
-            _stand_ins_text(
-                name = name + "_stand_ins",
+            _with_stand_ins(
+                name = name + "_linked",
                 testonly = True,
                 library = ":" + library["name"],
+                tags = NOT_BUILT_NATIVELY,
                 target_compatible_with = HOST_ONLY_COMPATIBLE,
+                deps = [
+                    _package_label("guaranteed"),
+                    _package_label("proved_test_stubs"),
+                ],
             )
             guarantees_proven_test(
                 name + "_test",
-                ":" + name + "_stand_ins",
+                ":" + name + "_linked",
                 apart.pop(library["name"]),
                 # As below.
                 visibility = ["//visibility:public"],
             )
+            _list_test(name, library["name"], unproved, may_use)
             continue
         guarantees_run(name, library["name"], "proof")
         verdict_test(
@@ -441,27 +551,12 @@ def guarantees_here(
             left.pop(library["name"], []),
             _MAY_BE_REPLACED,
         )
-        _guarantee_list(
-            name = name + "_list",
-            testonly = True,
-            library = ":" + library["name"],
-            module = ":" + name + "_module",
-            target_compatible_with = HOST_ONLY_COMPATIBLE,
-        )
-        cc_test(
-            name = name + "_list_test",
-            size = "small",
-            timeout = "short",
-            data = [":" + name + "_list"],
-            deps = [_package_label("guarantee_list_test_lib")],
-            target_compatible_with = HOST_ONLY_COMPATIBLE,
-            args = [
-                "'--globals=" +
-                " ".join(may_use.pop(library["name"], {}).keys()) + "'",
-                "--list=$(rootpath :%s_list)" % name,
-                "'--no_guarantee=" +
-                " ".join(unproved.pop(library["name"], {}).keys()) + "'",
-            ],
+        _list_test(
+            name,
+            library["name"],
+            unproved,
+            may_use,
+            ":" + name + "_module",
         )
     for names in [left, unproved, may_use, apart]:
         if names:
