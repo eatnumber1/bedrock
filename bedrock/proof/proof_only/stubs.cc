@@ -160,7 +160,10 @@ void *absl_nullable ContractMemchr(const void *absl_nonnull s, int c,
 // value (crux-llvm refuses a copy of no bytes from null, which an empty vector
 // does). A move to a place behind the source's start has its last byte first:
 // the two may overlap, as where a node of a tree moves its values up by one.
-// (One of no bytes may be from null, which crux does not compare.)
+// (One of no bytes may be from null, which crux does not compare.) A copy
+// between two that overlap is undefined in C, and crux ends with it: libc's may
+// have any byte first. Onto itself it is allowed, as clang makes one of an
+// assignment.
 void Copy(void *absl_nonnull d, const void *absl_nonnull s,
           size_t n) __asm__("proof_memcpy_n");
 void Move(void *absl_nonnull d, const void *absl_nonnull s,
@@ -172,8 +175,13 @@ void Copy(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
       SpanOf(static_cast<const unsigned char *absl_nonnull>(s), n);
   // Not vectorized: that would first ask how far the two are apart, which is
   // undefined for pointers into different objects, and the tool says so.
-#pragma clang loop vectorize(disable) interleave(disable)
-  for (size_t i = 0; i < n; ++i) to[i] = from[i];
+  bool overlaps = false;
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 0; i < n; ++i) {
+    to[i] = from[i];
+    if (i != 0) overlaps |= &from[i] == d || &to[i] == s;
+  }
+  CrucibleAssert(static_cast<uint8_t>(!overlaps), "a memcpy that overlaps", 0);
 }
 void Move(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
   if (n == 0) return;
@@ -187,10 +195,9 @@ void Move(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
   bool is_ahead = false;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
   for (size_t i = 1; i < n && !is_ahead; ++i) is_ahead = &from[i] == d;
-  if (!is_ahead) {
-    Copy(d, s, n);
-    return;
-  }
+#pragma clang loop vectorize(disable) interleave(disable)
+  for (size_t i = 0; i < n && !is_ahead; ++i) to[i] = from[i];
+  if (!is_ahead) return;
 #pragma clang loop vectorize(disable) interleave(disable)
   for (size_t left = n; left > 0; --left) to[left - 1] = from[left - 1];
 }
