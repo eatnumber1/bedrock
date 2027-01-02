@@ -41,6 +41,7 @@
 #include "bedrock/testonly/shared_trace.h"
 #include "bedrock/testonly/synthetic_cpu.h"
 #include "bedrock/testonly/test_argument.h"
+#include "bedrock/testonly/trace_accesses.h"
 #include "bedrock/thread.h"
 #include "bedrock/whole_file.h"
 #include "gmock/gmock.h"
@@ -175,7 +176,7 @@ class Comparison {
     const ::testing::TestInfo &test =
         *::testing::UnitTest::GetInstance()->current_test_info();
     std::vector<std::string> argv = {
-        valgrind, "--tool=lackey", "--trace-mem=yes",
+        valgrind, "--tool=lackey", "--trace-mem=yes", "--basic-counts=no",
         // YieldToOthers needs it.
         "--fair-sched=yes",
         // The stacks are for SharedTrace, which reads the addresses alone.
@@ -209,9 +210,11 @@ class Comparison {
 // The request of `thread` once more, as one of the two that are compared.
 void AnswerMarked(int thread, absl::AnyInvocable<void()> &request) {
   YieldToOthers();
+  TraceAccesses(true);
   Say(thread == 0 ? kFirstRequest : kSecondRequest);
   request();
   Say(kRequestEnd);
+  TraceAccesses(false);
 }
 
 }  // namespace

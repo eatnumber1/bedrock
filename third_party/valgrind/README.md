@@ -16,6 +16,18 @@ Debian 13 does not know every system call that dircachefs makes, such as
 A newer one, or a newer compiler, may move every number. That commit writes the
 files again.
 
+## lackey is built here
+
+lackey traces a whole program, with a system call for each access, and it can't
+be told to begin later. In a User-Mode Linux guest one test took minutes to come
+to the two requests that it is about. So
+`0001-lackey-switch-the-trace.patch` lets the program switch the trace on and
+off (`bedrock/testonly/trace_accesses.h`).
+
+It is one file of valgrind's source, linked with the libraries that the package
+has for tools. `valgrind.bzl` refuses a source of another version than the
+package's, so move both pins together.
+
 ## Why the numbers are the same on every machine
 
 glibc chooses its `memcpy` and the like by what `cpuid` says. Under Valgrind
@@ -28,6 +40,6 @@ Intel CPUs (2026-12-22).
 
 ## Licence
 
-Valgrind is GPL-3.0-or-later. Its programs are processes of their own, and
-nothing is linked with them. `callgrind.h` and `valgrind.h`, which the tests
+Valgrind is GPL-3.0-or-later, and so is our patch of lackey. Its programs are
+processes of their own, and nothing of ours is linked with them. `callgrind.h` and `valgrind.h`, which the tests
 include, each have a BSD-style licence of their own.
