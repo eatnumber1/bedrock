@@ -171,7 +171,7 @@ declare void
                            kProgram));
   EXPECT_THAT(spec.trusted, Contains(Pair(kView, ElementsAre(kInt))));
   EXPECT_THAT(spec.required, ElementsAre(Pair(kInt, ElementsAre(kView))));
-  EXPECT_THAT(spec.keeps_none, ElementsAre(kView));
+  EXPECT_THAT(spec.keeps_only, ElementsAre(Pair(kView, ElementsAre())));
   EXPECT_THAT(spec.changes_only, ElementsAre(Pair(kView, ElementsAre(0))));
   EXPECT_THAT(spec.old_names, ElementsAre(Pair(kInt, kView)));
   EXPECT_THAT(PredicatesOf(spec),
@@ -300,10 +300,23 @@ INSTANTIATE_TEST_SUITE_P(
         "allocator struct.a x 1", "releaser struct.a", "releaser struct.a x",
         "allocator struct.a 1", "allocator struct.a 1 x", "case f 0",
         "case f x 1", "case f 0 x", "case f 0 1 2", "requires f",
-        "keeps_none f p", "stand_in f p", "stand_in f p q", "stand_in f of",
-        "never f p", "follows f p", "ends f p", "apart f",
+        "keeps_none f p", "keeps_none f 0", "keeps_only f", "keeps_only f p",
+        "keeps_none f\nkeeps_only f 0", "stand_in f p", "stand_in f p q",
+        "stand_in f of", "never f p", "follows f p", "ends f p", "apart f",
         "changes_only f 0\nchanges_only f 1", "changes_only f p",
-        "trusted f\nfield struct.a 1", "stand_in f\nfield struct.a 1"));
+        "changes_only f", "changes_nothing f 0",
+        "changes_nothing f\nchanges_only f 0", "trusted f\nfield struct.a 1",
+        "stand_in f\nfield struct.a 1"));
+
+TEST(SpecTest, WhatIsKeptOrChangedIsOfParameters) {
+  ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("keeps_none f\nkeeps_only g 2 0\n"
+                                            "changes_nothing f\n"
+                                            "changes_only g 1"));
+  EXPECT_THAT(spec.keeps_only, ElementsAre(Pair("f", ElementsAre()),
+                                           Pair("g", ElementsAre(0, 2))));
+  EXPECT_THAT(spec.changes_only,
+              ElementsAre(Pair("f", ElementsAre()), Pair("g", ElementsAre(1))));
+}
 
 TEST(SpecTest, WhatIsOwedIsNotTrusted) {
   ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("owed f p\nowed f q"));

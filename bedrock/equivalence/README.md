@@ -106,13 +106,15 @@ holds largest so_far for.cond
   what a function returns says that `n` is not 0 after its call.
 - After a `trusted` call, the memory may hold the addresses that `F` was given,
   so a pointer that is read there may be one of them. `keeps_none F` says that
-  it leaves none, which is `assumed` too. So is `frees_none F`: that it ends no
-  object. What was there still is then, and so is what LLVM's `allocsize` says
-  that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
+  it leaves none, and `keeps_only F P ...` that it leaves only what its
+  parameters `P` are. That is `assumed` too. So is `frees_none F`: that it ends
+  no object. What was there still is then, and so is what LLVM's `allocsize`
+  says that `F` gives, unless it is null (a pair of the kind `allocsize`). So is
   `changes_only F P ...`: that `F` changes no more than the variables whose
-  addresses it is given as its parameters `P`. Without a `P` it changes nothing.
-  Where such an address is not proven to be in one variable, all of the memory
-  may have changed.
+  addresses it is given as its parameters `P`. And so is `changes_nothing F`:
+  that no byte of the memory is another one after it, whoever can see it. Where
+  such an address is not proven to be in one variable, all of the memory may
+  have changed.
 - What can be proven is not trusted. Of a function whose source is there, write
   `owed F PREDICATE ...` instead of `trusted`. It does the same, but what it and
   the other lines about `F` say is `owed` in the report and not `assumed`, and
@@ -404,7 +406,7 @@ C++ name:
 | `outside` | a call of the function, which is not part of the program and has no line of the specification, is defined, sets what it returns, and throws nothing. If it is declared `noreturn`, also that it does not return |
 | `stops` | a way of the proof ends in a call of the function, which is outside and declared `noreturn`, as `abort()` is. Nothing is proven of what comes after. The claim says "if the program does not stop there". Where it must not, write `never F` |
 | `other` | anything else, such as of a number of floating point |
-| `trusted`, `keeps_none`, `frees_none`, `changes_only`, `sets`, `stand_in` | the line of the specification about it |
+| `trusted`, `keeps_none`, `keeps_only`, `frees_none`, `changes_only`, `changes_nothing`, `sets`, `stand_in` | the line of the specification about it |
 | `assembly` | that the C which is in place of a text in assembly does the same, by the `NAME` of both |
 | `cpu` | that the model of this CPU is right, where it is proven over it that the C does the same |
 | `case` | of a claim or an entry: that it is only called as its `case` lines say |
@@ -537,8 +539,10 @@ Other names in a comparison are looked up in the old program first.
 | `owed F [PREDICATE ...]` | As `trusted`, of a function whose source is there: nothing that is said of it is trusted, and it stands only until it is proven. `F` has no `trusted` line then |
 | `never F` | Only for a `property_test`: no way comes to a call of `F`, which is checked. `F` has to be in the program, but the proof need not come near it. A call that is proven to be on no way is none |
 | `keeps_none F` | Only of a `trusted F` or an `owed F`: it leaves no address that it is given in the memory |
+| `keeps_only F P ...` | As `keeps_none`, but what its parameters `P` are may be left there. A number may hold an address, too |
 | `frees_none F` | Only of a `trusted F` or an `owed F`: it ends no object, so what is known to be there still is after it. It is an error in a program that names std::set_new_handler: `new` calls such a handler when there is no memory left, and that may free any. That the whole program sets none is for a `banned_symbols_test` with the list `NO_NEW_HANDLER` |
-| `changes_only F [P ...]` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0 |
+| `changes_only F P ...` | Only of a `trusted F` or an `owed F`: it changes only the variables that its parameters `P` are the addresses of. A struct that is returned through an address is parameter 0. What a variable only holds the address of is not in it |
+| `changes_nothing F` | Only of a `trusted F` or an `owed F`: no byte of the memory is another one after it. Not so of what lowers a count that others can see, or writes to what it holds by an address. What it frees is not there any more, so it may change that |
 | `sets F` | Only of a `trusted F` or an `owed F`: it leaves no byte unset of the variables that it may change, also where it fails. Without the line, each byte that was unset before the call is so after it, and to read it is refused. Write it only where a proof fails without it |
 | `stand_in G [of F]` | Only for a `property_test`, and with no `field`: `G` stands in for another function, and may assume and assert. With `of`, the guarantee of `F` is proven: only `guarantees_main` may write that, and it is an error in a file of an author |
 | `assembly NAME` | Only for a `property_test`: where the program has the text of `bedrock_assembly_NAME`, a proof goes on in `bedrock_stand_in_NAME` ([stand-ins](#stand-ins-for-assembly)) |
