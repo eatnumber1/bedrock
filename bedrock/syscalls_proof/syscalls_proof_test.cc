@@ -470,6 +470,8 @@ PROOF(SyscallsProofTest, OfTheProcess) {
              CallOf(Libc::kMunmap, bytes.data(), count));
   ExpectDone(syscalls::msync(bytes.data(), count, number),
              CallOf(Libc::kMsync, bytes.data(), count, number));
+  ExpectDone(syscalls::mlockall(number), CallOf(Libc::kMlockall, number));
+  ExpectDone(syscalls::fflush_stdout(), CallOf(Libc::kFflush, stdout));
   ExpectDone(syscalls::mincore(bytes.data(), count, &page),
              CallOf(Libc::kMincore, bytes.data(), count, &page));
   ExpectDone(syscalls::madvise(SpanOf(bytes.data(), count), number),

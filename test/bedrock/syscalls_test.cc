@@ -39,6 +39,7 @@
 #include <sys/statfs.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
+#include <unistd.h>
 
 // WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
 // to this C header (docs/style.md, "A POSIX macro").
@@ -51,6 +52,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <future>
 #include <iterator>
@@ -71,6 +73,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
@@ -1445,6 +1448,27 @@ TEST_F(SyscallsTest, ChmodRenameRmdirAndStatfs) {
   ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(dir));
   EXPECT_GT(fs.f_bsize, 0);
   EXPECT_EQ(StatusToErrno(syscalls::statfs(dir + "/none").status()), ENOENT);
+}
+
+// No proof: crux-llvm was tried (bedrock/syscalls_proof): it shows that each
+// answer is told, and not that what was printed is written only then.
+TEST_F(SyscallsTest, FflushStdoutSaysWhatCannotBeWritten) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor full,
+                       syscalls::open("/dev/full", O_WRONLY));
+  // gtest's EXPECT_EXIT expands to an unbraced if.
+  // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
+  EXPECT_EXIT(
+      {
+        absl::Status before = syscalls::fflush_stdout();
+        absl::Status is_full = syscalls::dup2(full, STDOUT_FILENO);
+        absl::PrintF("x");
+        bool is_right = before.ok() && is_full.ok() &&
+                        StatusToErrno(syscalls::fflush_stdout()) == ENOSPC;
+        // An exit that saves what a coverage run counted.
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): the child has one thread.
+        std::exit(is_right ? 0 : 1);
+      },
+      ::testing::ExitedWithCode(0), "");
 }
 
 TEST_F(SyscallsTest, MmapMincoreAndMunmap) {

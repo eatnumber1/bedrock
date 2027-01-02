@@ -473,9 +473,13 @@ absl::StatusOr<void *> mmap(void *addr, size_t length, int prot, int flags,
 absl::Status munmap(void *addr, size_t length);
 // msync(2): synchronize the mapped range, with MS_SYNC or MS_ASYNC.
 absl::Status msync(void *addr, size_t length, int flags);
+// mlockall(2): the process's pages stay in memory. `flags` are MCL_*.
+absl::Status mlockall(int flags);
 absl::Status mincore(void *addr, size_t length, unsigned char *vec);
 // madvise(2): `advice` is a MADV_*.
 absl::Status madvise(std::span<char> memory, int advice);
+// fflush(3) of standard output: what was printed, or why it can't be written.
+absl::Status fflush_stdout();
 // inotify_init1(2) (IN_CLOEXEC is added to `flags`) and inotify_add_watch(2):
 // the watch descriptor.
 absl::StatusOr<FileDescriptor> inotify_init1(int flags);
