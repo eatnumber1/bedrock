@@ -1014,6 +1014,21 @@ TEST(SyscallsMountTest, QuotactlWithNoSpecialIsEnodevForAnyCommandButSync) {
   EXPECT_THAT(status, StatusIs(::testing::_, ::testing::HasSubstr("quotactl")));
 }
 
+// The filesystem is that of the descriptor, one that only names its object too:
+// proc has no quota operations, which is ENOSYS for every command
+// (fs/quota/quota.c:do_quotactl, Linux v6.18).
+// No proof: crux-llvm was tried (bedrock/syscalls_proof): it shows what is
+// asked of the kernel, and not what the kernel makes of the number.
+TEST(SyscallsMountTest, QuotactlFdTakesAPathDescriptor) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
+                       syscalls::open("/proc/self/mountinfo", O_PATH));
+  absl::Status status =
+      syscalls::quotactl_fd(proc, QCMD(Q_GETFMT, USRQUOTA), 0, {});
+  EXPECT_EQ(StatusToErrno(status), ENOSYS);
+  EXPECT_THAT(status,
+              StatusIs(::testing::_, ::testing::HasSubstr("quotactl_fd")));
+}
+
 TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,

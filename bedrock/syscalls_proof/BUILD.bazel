@@ -126,6 +126,7 @@ LIBC_REWRITE = libc_rewrite([
     "pidfd_open",
     "pidfd_send_signal",
     "prctl",
+    "quotactl_fd",
     "setresgid",
     "setresuid",
     "statmount",
