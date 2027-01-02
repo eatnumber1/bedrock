@@ -278,14 +278,15 @@ these, which nothing has proven yet:
 | `names F` | the same where `F` says so: it takes the address of the member, or one that it made from bytes, for that of a struct that the member does not hold |
 | `objects` | what is not in the program changes no such struct and gives nobody the address of such a member, unless another line names it |
 | `weak F` | the same as [there](#what-a-call-through-a-pointer-may-run) |
-| `assembly` | assembly changes only what it is given the address of |
+| `assembly` | assembly changes only what it is given the address of, or the same place in the copy of a CPU |
 | `assembly_of_files` | what stands outside of all functions (`module asm`), which is not read, changes no such member |
 | `assembly NAME` | the text in assembly does what the C does that is called in its place ([stand-ins](#stand-ins-for-assembly)) |
 | `cpu x86_64` | the same of each text of which it is proven: that a CPU does what the [model](/bedrock/machine_code) does, and with `lock` in one step |
 | `address F` | `F` leaves the address of the member in memory, or gives it to what it calls through a pointer, to who calls it through one, or to assembly as a number, and nobody stores there |
 | `outside F` | `F`, which is not in the program, is given the address of the member or its struct. It stores nothing there, and leaves the address nowhere for others: it may give back the one that it was given, which is followed, but none that it made of it |
 | `variable V` | `V` begins with the address of the member, and nobody stores there |
-| `bytes F` | `F` makes an address by going on some bytes, or from a number, and what is stored there is not the member |
+| `bytes F` | `F` makes an address by going on some bytes, or from a number that is not just an address, and what is stored there is not the member |
+| `starts` | where the program goes back by a constant number of bytes, in C++ or in C, as `container_of` of Linux does, it comes to the start of a struct that the address was in, or to what is not the member. Only if no struct begins with the member, and for a member that is no scalar only if it is smaller than the step: else this is a `bytes F`. Wrong if a struct that the text doesn't have begins with the member, if the members are an array and the step goes back in it, or if it goes back from the member of one struct to that of the struct before |
 | `copy F`, `clear F` | `F` copies or clears bytes where nothing names what is there, or more than what is named, and the member is not among them |
 
 A program of which some part was not read is refused.

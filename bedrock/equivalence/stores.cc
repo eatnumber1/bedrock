@@ -37,6 +37,9 @@ constexpr size_t kFirstIndex = 1;
 // source: C's char on every target of ours, 8 bits.
 constexpr int kByte = 8;
 
+// source: LLVM's datalayout of x86-64: an address has 64 bits.
+constexpr int kPointerBits = 64;
+
 // Where an address is from, as a function sees it: one of these, a parameter,
 // or a variable of the function.
 using Origin = size_t;
@@ -115,6 +118,9 @@ class Reader {
           RestsOn(module_.crux_proofs, absl::StrCat("assembly ", name)));
     }
     TakeAll();
+    is_at_start_ = absl::c_any_of(module_.structs, [&](const auto &type) {
+      return Meets(Known(type.second), 0, 1);
+    });
     ReadAll();
     is_noted_ = true;
     for (const auto &[name, function] : module_.functions) {
@@ -396,6 +402,7 @@ class Reader {
     variables_.clear();
     variable_of_.clear();
     makers_.clear();
+    whole_.clear();
     for (size_t i = 0; i < function.parameters.size(); ++i) {
       registers_[function.parameters[i].name].insert(kFirstParameter + i);
     }
@@ -580,16 +587,19 @@ class Reader {
         return;
       case Code::kCompare:
         return;
+      case Code::kFreeze:
+        if (IsWholeAddress(operands[0])) whole_.insert(instruction.result);
+        Result(instruction, OriginsOfAll(operands));
+        return;
       case Code::kSelect:
         Result(instruction, OriginsOf(operands[1]));
         Result(instruction, OriginsOf(operands[2]));
         return;
       case Code::kCast:
-        if (instruction.word == "inttoptr") Result(instruction, {kBytes});
-        [[fallthrough]];
+        ReadCast(instruction);
+        return;
       case Code::kBinary:
       case Code::kPhi:
-      case Code::kFreeze:
       case Code::kExtractValue:
       case Code::kInsertValue:
       case Code::kExtractElement:
@@ -604,6 +614,20 @@ class Reader {
       case Code::kFence:
         return;
     }
+  }
+  void ReadCast(const Instruction &cast) {
+    const Value &from = cast.operands[0];
+    if (cast.word == "ptrtoint" && Known(cast.type)->bits == kPointerBits) {
+      whole_.insert(cast.result);
+    }
+    if (cast.word == "inttoptr" && !IsWholeAddress(from)) {
+      Result(cast, {kBytes});
+    }
+    Result(cast, OriginsOf(from));
+  }
+  // Whether the number `value` is an address, and nothing was done to it.
+  bool IsWholeAddress(const Value &value) const {
+    return value.kind == Value::Kind::kRegister && whole_.contains(value.name);
   }
   void Return(Origins origins) {
     ForEachUse(origins, [&](Uses &uses) { Set(uses.is_returned); });
@@ -648,9 +672,23 @@ class Reader {
     bool is_there = absl::c_all_of(
         std::span(instruction.operands).subspan(kFirstIndex), IsZero);
     if (IsByte(Known(instruction.type)) && !is_there && !is_in_variable) {
-      origins.insert(kBytes);
+      bool is_start = IsToStart(instruction);
+      if (is_start) assumed_.always.insert("starts");
+      origins.insert(is_start ? kElsewhere : kBytes);
     }
     Result(instruction, origins);
+  }
+  // Whether `step`, over bytes, can't come to the member if it comes to the
+  // start of a struct that it was in, as container_of of Linux does.
+  bool IsToStart(const Instruction &step) const {
+    if (is_at_start_) return false;
+    const Value &index = step.operands[kFirstIndex];
+    if (index.kind != Value::Kind::kNumber ||
+        static_cast<int64_t>(index.number) >= 0) {
+      return false;
+    }
+    // In the member may be a struct, which is no larger.
+    return IsScalar(member_) || -index.number > SizeOf(member_);
   }
 
   void AddStart(const Instruction &step, size_t operands) {
@@ -868,6 +906,7 @@ class Reader {
   Places places_;
   std::optional<size_t> cell_;  // of `places_`, which alone has these numbers
   TypeRef member_;
+  bool is_at_start_ = false;  // of a struct
   // What is known of types.
   absl::flat_hash_map<std::pair<TypeRef, size_t>, bool> is_cell_;
   absl::flat_hash_map<TypeRef, bool> holds_;
@@ -894,6 +933,7 @@ class Reader {
   Assumed assumed_;
   absl::flat_hash_map<std::string_view, Origins> registers_;
   absl::flat_hash_map<std::string_view, Step> makers_;
+  absl::flat_hash_set<std::string_view> whole_;  // those of IsWholeAddress
   absl::flat_hash_map<std::string_view, Origin> variable_of_;
   std::vector<Variable> variables_;
   Origin first_variable_ = kFirstParameter;
