@@ -2210,10 +2210,32 @@ class Range {
         around == 0) {
       return;
     }
+    TakeNear(line, around, mistakes, gone);
+  }
+
+  static void TakeNear(int line, int around,
+                       const std::vector<SwitchedMistake> &mistakes,
+                       Places &gone) {
     Take(mistakes, gone, [&](const SwitchedMistake &one) {
       return one.first_line <= line + around && line - around <= one.last_line;
     });
   }
+
+  // What the compiler says of a line.
+  enum class Says { kError, kAtConstant, kInFunction, kNote };
+  struct Said {
+    std::string_view file;
+    int line;
+    Says says;
+  };
+
+  // What the compiler refuses in a file.
+  struct Refused {
+    absl::btree_set<int> lines;
+    // Where a mistake is in a function that a constant needs. Such a function
+    // can have none, but the compiler names only the first one that it meets.
+    absl::btree_set<int> in_functions;
+  };
 
   // Adds to `gone` the next mistake on either side of each of `lines`: the
   // compiler may name a use of what is gone.
@@ -2231,14 +2253,19 @@ class Range {
     }
   }
 
-  // Takes out of `mistakes`, those of `text`, what the errors on `lines` are
-  // about, and returns it. If that is nothing for every line, the neighbours.
+  // Takes out of `mistakes`, those of `text`, what is `refused`, and returns it.
+  // If that is nothing for every line, the neighbours.
   static std::vector<SwitchedMistake> DropRefused(
-      std::string_view text, const absl::btree_set<int> &lines, int around,
+      std::string_view text, const Refused &refused, int around,
       std::vector<SwitchedMistake> &mistakes) {
     Places gone;
-    for (int line : lines) TakeOfLine(text, line, around, mistakes, gone);
-    if (gone.empty()) TakeNeighbours(lines, mistakes, gone);
+    for (int line : refused.lines) {
+      TakeOfLine(text, line, around, mistakes, gone);
+    }
+    for (int line : refused.in_functions) {
+      TakeNear(line, around, mistakes, gone);
+    }
+    if (gone.empty()) TakeNeighbours(refused.lines, mistakes, gone);
     std::vector<SwitchedMistake> taken;
     std::vector<SwitchedMistake> left;
     for (size_t at = 0; at < mistakes.size(); ++at) {
@@ -2248,21 +2275,53 @@ class Range {
     return taken;
   }
 
-  // The lines of `path` that the compiler names in an error, or, if it has
-  // none there, in a note: a note may only say where a candidate is.
-  static absl::btree_set<int> ErrorLines(std::string_view output,
-                                         std::string_view path) {
+  // The errors and notes of the compiler. If a constant needs a function with a
+  // mistake, the error is at the constant, and a note behind it names the
+  // mistake, maybe in another file.
+  static std::vector<Said> ReadErrors(std::string_view output) {
     static const absl::NoDestructor<RE2> kError(
-        R"((?m)^(?:\./)?([\w./-]+):(\d+):\d+: (?:fatal )?(error|note):)");
-    absl::btree_set<int> errors;
-    absl::btree_set<int> notes;
+        R"((?m)^(?:\./)?([\w./-]+):(\d+):\d+: (?:fatal )?(error|note):)"
+        R"((.* function 'IsPlanted_')?)");
+    std::vector<Said> said;
+    // The place of the error that the notes now belong to.
+    std::optional<size_t> error;
     std::string_view file;
     std::string_view kind;
+    std::string_view mistake;
     int line = 0;
-    while (RE2::FindAndConsume(&output, *kError, &file, &line, &kind)) {
-      if (file == path) (kind == "error" ? errors : notes).insert(line);
+    while (
+        RE2::FindAndConsume(&output, *kError, &file, &line, &kind, &mistake)) {
+      Says says = kind == "error" ? Says::kError : Says::kNote;
+      if (!mistake.empty()) says = Says::kInFunction;
+      if (says == Says::kInFunction && error) {
+        said[*error].says = Says::kAtConstant;
+      }
+      if (says == Says::kError) error = said.size();
+      said.push_back({.file = file, .line = line, .says = says});
     }
-    return errors.empty() ? notes : errors;
+    return said;
+  }
+
+  // The lines of `path` that the compiler names in an error, or, if it has
+  // none there, in a note: a note may only say where a candidate is. But none
+  // does once a constant is refused, as its notes are of the switch then.
+  static Refused ErrorLines(std::string_view output, std::string_view path) {
+    std::vector<Said> said = ReadErrors(output);
+    auto lines_of = [&](Says says) {
+      absl::btree_set<int> lines;
+      for (const Said &one : said) {
+        if (one.file == path && one.says == says) lines.insert(one.line);
+      }
+      return lines;
+    };
+    Refused refused = {.lines = lines_of(Says::kError),
+                       .in_functions = lines_of(Says::kInFunction)};
+    bool has_constant = absl::c_any_of(
+        said, [](const Said &one) { return one.says == Says::kInFunction; });
+    if (refused.lines.empty() && !has_constant) {
+      refused.lines = lines_of(Says::kNote);
+    }
+    return refused;
   }
 
   // Whether the run without a mistake of `user`, which has the number `last`,
