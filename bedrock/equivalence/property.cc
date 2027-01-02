@@ -84,8 +84,27 @@ absl::Status Follow(const std::string &name, Spec &spec) {
   return absl::OkStatus();
 }
 
+// Whether what `spec` has to be followed from the entry is so: no way begins
+// where a loop does.
+absl::Status BeginsAtEntry(const Spec &spec) {
+  if (spec.from_entry.empty()) return absl::OkStatus();
+  for (const std::string &name : spec.from_entry) {
+    if (absl::c_linear_search(spec.proved, name)) continue;
+    return InvalidArgumentErrorBuilder()
+           << "`from_entry " << name << "` without a line `true " << name
+           << "`";
+  }
+  if (spec.from_entry.size() == spec.proved.size() && spec.held.empty() &&
+      spec.following.empty() && spec.ending.empty()) {
+    return absl::OkStatus();
+  }
+  return InvalidArgumentErrorBuilder()
+         << "`from_entry` is of each claim of a specification, and with no "
+            "line of what is so at a loop";
+}
+
 // Has `spec` say that a proof follows into all but what is proved, and stops at
-// loops.
+// loops, or nowhere if it is `from_entry`.
 absl::Status FollowAll(const Module &program, Spec &spec) {
   for (const auto &[name, function] : program.functions) {
     if (function.blocks.empty()) continue;
@@ -93,7 +112,8 @@ absl::Status FollowAll(const Module &program, Spec &spec) {
     absl::btree_set<size_t> loops = LoopsOf(function);
     for (size_t i = 0; i < function.blocks.size(); ++i) {
       std::pair at(name, function.blocks[i].name);
-      if (!loops.contains(i) && !spec.held.contains(at)) spec.apart.insert(at);
+      bool is_place = loops.contains(i) || spec.held.contains(at);
+      if (!is_place || !spec.from_entry.empty()) spec.apart.insert(at);
     }
   }
   return absl::OkStatus();
@@ -422,6 +442,7 @@ absl::StatusOr<Report> Prove(const Module &program, Spec spec, Solver &solver,
     RETURN_IF_ERROR(ReturnTrue(found->second));
   }
   RETURN_IF_ERROR(AreCalled(spec, real, options.of_a_cut));
+  RETURN_IF_ERROR(BeginsAtEntry(spec));
   RETURN_IF_ERROR(FollowAll(real, spec));
   ASSIGN_OR_RETURN(Report report, Compare(real, proved, spec, solver, options));
   AddOwed(spec, real, options.only, report);

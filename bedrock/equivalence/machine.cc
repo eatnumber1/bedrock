@@ -69,6 +69,9 @@ constexpr int kBlocksUntilAsked = 32;
 // compared so far. A way that goes on beyond it is in a loop that the two
 // versions do not share.
 constexpr int kMostBlocks = 1000;
+// chosen: for a call that goes around once or twice. Each turn more multiplies
+// the ways where a case is looked for, and where there is none all are gone.
+constexpr int kMostTurns = 2;
 // chosen: far more than one takes that has two nested loops.
 constexpr int kMostBlocksOfPredicate = 1'000'000;
 
@@ -3299,6 +3302,13 @@ absl::Status Runner::Go(Machine &machine, const std::string &label) {
   Frame &frame = machine.frames.back();
   const std::string &from = frame.function->blocks[frame.block].name;
   size_t block = frame.function->block_index.at(label);
+  // The last turn ends where the loop begins.
+  if (!IsPredicate(machine) && !program_.spec().from_entry.empty() &&
+      ++frame.arrivals[block] > kMostTurns + 1) {
+    return OutOfRangeErrorBuilder()
+           << "more than " << kMostTurns << " turns of a loop, at "
+           << Place(machine);
+  }
   // All read before any is set.
   std::vector<std::pair<std::string, TermRef>> phis;
   const std::vector<Instruction> &to =
@@ -3825,7 +3835,10 @@ absl::Status Runner::Run(Machine machine, Path path, Next next) {
   while (!waiting.empty()) {
     Way way = std::move(waiting.back());
     waiting.pop_back();
-    RETURN_IF_ERROR(Go(way.machine, way.label));
+    if (absl::Status gone = Go(way.machine, way.label); !gone.ok()) {
+      RETURN_IF_ERROR(oracle_.EndsWay(std::move(gone)));
+      continue;
+    }
     const Frame &at = way.machine.frames.back();
     if (!IsPredicate(way.machine) &&
         oracle_.IsPlace(way.machine.version, *at.function, at.block)) {

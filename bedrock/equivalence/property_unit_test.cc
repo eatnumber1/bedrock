@@ -3183,6 +3183,72 @@ TEST(PropertyTest, TheFailureThatIsAskedForIsSaidAfterManyOthers) {
   EXPECT_THAT(report.functions[0].failures, Each(HasSubstr("no answer")));
 }
 
+// A call of a function with a loop, where `%ok` says that it is allowed, and
+// `%leaves` where the loop ends, with `%at`: 0, 2, 4 and so on.
+struct Call {
+  std::string_view name;
+  std::string_view is_allowed;
+  std::string_view leaves;
+  std::string_view found;  // or nothing, if it is proven that none comes back
+};
+
+constexpr std::string_view kComesBack = "the results differ";
+constexpr std::string_view kIsLeft = "more than 2 turns of a loop";
+
+class FromEntryTest : public testing::TestWithParam<Call> {};
+
+// What is so where the loop begins may be so of no call, so a case that is
+// found from there shows none.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FromEntryTest, ACaseIsACall) {
+  // The loop is in what is called, or in what that calls.
+  for (std::string_view called : {"loops", "calls"}) {
+    std::string program = absl::StrCat(
+        "define void @loops(i64 %n) {\nentry:\n  %i = alloca i64, align 8\n"
+        "  store i64 0, ptr %i, align 8\n  br label %head\nhead:\n"
+        "  %at = load i64, ptr %i, align 8\n  %leaves = ",
+        GetParam().leaves,
+        "\n  br i1 %leaves, label %done, label %turn\nturn:\n"
+        "  %next = add i64 %at, 2\n  store i64 %next, ptr %i, align 8\n"
+        "  br label %head\ndone:\n  ret void\n}\n"
+        "define void @calls(i64 %n) {\nentry:\n  call void @loops(i64 %n)\n"
+        "  ret void\n}\n"
+        "define i1 @f(i64 %n) {\nentry:\n  %odd = and i64 %n, 1\n  %ok = ",
+        GetParam().is_allowed,
+        "\n  br i1 %ok, label %called, label %not\nnot:\n  ret i1 true\n"
+        "called:\n  call void @",
+        called, "(i64 %n)\n  ret i1 false\n}\n");
+    ASSERT_OK_AND_ASSIGN(Spec spec, ParseSpec("true f\nfrom_entry f"));
+    Solver solver(Z3_PATH);
+    ASSERT_OK_AND_ASSIGN(Report report, Prove(program, spec, solver,
+                                              {.all_failures = false,
+                                               .until = "the results differ"}));
+    EXPECT_EQ(report.same(), GetParam().found.empty()) << called;
+    std::string found = FailuresOf(report);
+    EXPECT_THAT(found, HasSubstr(GetParam().found)) << called;
+    EXPECT_EQ(absl::StrContains(found, kComesBack),
+              GetParam().found == kComesBack)
+        << called << "\n"
+        << found;
+  }
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, FromEntryTest,
+    testing::Values(Call{"OfAnyLength", "icmp eq i64 %odd, 0",
+                         "icmp uge i64 %at, %n", kComesBack},
+                    Call{"AfterTwoTurns", "icmp eq i64 %odd, 0",
+                         "icmp eq i64 %at, 4", kComesBack},
+                    // It may come back, but that is further than it is looked.
+                    Call{"AfterThreeTurns", "icmp eq i64 %odd, 0",
+                         "icmp eq i64 %at, 6", kIsLeft},
+                    Call{"NeverLeft", "icmp eq i64 %odd, 0",
+                         "icmp eq i64 %at, 1", kIsLeft},
+                    Call{"NoneIsAllowed", "icmp eq i64 %odd, 2",
+                         "icmp uge i64 %at, %n", ""}),
+    [](const auto &call) { return std::string(call.param.name); });
+
 struct Asks {
   std::string name;
   std::string program;
@@ -4133,6 +4199,17 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true counts_all\nends count missing loop",
               "no predicate missing"},
         Wrong{"true counts_all\ncase count 0 1", "count is followed into"},
+        Wrong{"true counts_all\nfrom_entry count",
+              "`from_entry count` without a line `true count`"},
+        Wrong{"true counts_all\ntrue not_past\nfrom_entry counts_all",
+              "`from_entry` is of each claim"},
+        Wrong{"true counts_all\nfrom_entry counts_all\nholds count below loop",
+              "`from_entry` is of each claim"},
+        Wrong{
+            "true counts_all\nfrom_entry counts_all\nfollows count below loop",
+            "`from_entry` is of each claim"},
+        Wrong{"true counts_all\nfrom_entry counts_all\nends count below loop",
+              "`from_entry` is of each claim"},
         Wrong{"true counts_all\nrequires count below",
               "count is followed into"}));
 

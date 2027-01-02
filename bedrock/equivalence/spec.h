@@ -68,6 +68,9 @@ struct Spec {
   // Those of a single program that return true whenever they return, with
   // nothing undefined on the way (property.h).
   std::vector<std::string> proved = {};
+  // Those of them of which each way is followed from the entry on, through a
+  // few turns of a loop and no more. So a case against one is a call of it.
+  absl::btree_set<std::string> from_entry = {};
   // Of functions and constants with two names: the new one's old name.
   absl::btree_map<std::string, std::string> old_names = {};
   // Functions that are followed into, with the functions in whose proofs they
