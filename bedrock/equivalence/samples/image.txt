@@ -1,0 +1,3 @@
+# Of image.c: who stores `flags`.
+# shrink-only: no
+stores struct.node 1 mark
