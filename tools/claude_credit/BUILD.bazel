@@ -3,6 +3,12 @@
 # (claude_credit_main.cc): `bazel run //tools/claude_credit -- FILE...`.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load(
+    "//tools/banned_symbols:banned_symbols_test.bzl",
+    "NO_NEW_HANDLER",
+    "USUAL_INPUTS",
+    "banned_symbols_test",
+)
 load("//tools/build_settings:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 
 # Copied with a break planted for each canary of //tools/claude_credit/proof.
@@ -50,6 +56,20 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/types:span",
+    ],
+)
+
+# It gives curl the quoted value of CurlQuoted, and the proof of that takes `new`
+# to end no object (//bedrock/curl_proof). That is so if nothing in the whole
+# program sets a handler. No proof: none is there yet over a whole program.
+banned_symbols_test(
+    name = "no_new_handler_test",
+    size = "small",
+    timeout = "moderate",
+    binary = ":claude_credit",
+    shared_lists = [
+        NO_NEW_HANDLER,
+        USUAL_INPUTS,
     ],
 )
 
