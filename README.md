@@ -447,6 +447,17 @@ a header.
   it replaces carry Abseil's version, so in a module that resolves to another
   Abseil than bedrock's such a proof is red as well.
 - `absl::StrCat` gives an empty string in a proof. Do not check what it wrote.
+- With `LOG_STUBS` (`bedrock/proof/log_stubs.bzl`) no proof sees what a line of
+  the log is made of. Two gaps are open, each a false claim that a proof takes:
+  - `VLOG` is always off, so what stands behind a `VLOG` is not proved: code
+    that runs with `-v`. With it on, eight tests of dircachefs's request
+    handlers fell. By reading, not by a run, it is the `absl::StrAppend` of a
+    line, which has no stand-in.
+  - `EscapeBytes` always gives an empty string, so a proof does not see that its
+    answer has bytes, or how many. With a text of any bytes and any length, crux
+    did not end on the larger of dircachefs's request handlers.
+- `guarantees_proved` reads one BUILD file at a time. It does not see whether
+  the guarantee in a textual header of another package is proved there.
 - The `cc_test` of the file depends on `NAME_named` of each of its `proof`s.
   Without it the test does not link, so no `PROOF` goes unproved in silence.
 - A coroutine needs `strategy = "split-dfs"` (`count_test`, in the same place).
