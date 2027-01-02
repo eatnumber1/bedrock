@@ -47,6 +47,18 @@ TEST(RuleSolverTest, AsksZ3WhetherTheAssertionsHoldTogether) {
   EXPECT_THAT(answer.clash, ElementsAre("is_a", "not_a"));
 }
 
+TEST(RuleSolverTest, FindsTimesThatGoRound) {
+  RuleSolver solver(Z3_PATH);
+  ASSERT_OK_AND_ASSIGN(SolverAnswer answer,
+                       solver.Ask({.atoms = {},
+                                   .times = {"x", "y", "z"},
+                                   .assertions = {{"first", "(< x y)"},
+                                                  {"second", "(< y x)"},
+                                                  {"other", "(< x z)"}}}));
+  EXPECT_EQ(answer.possible, Possible::kNo);
+  EXPECT_THAT(answer.clash, ElementsAre("first", "second"));
+}
+
 class BadNameTest : public testing::TestWithParam<std::string> {};
 
 // The path of a program that does not exist shows that Z3 does not start: its
@@ -56,6 +68,8 @@ TEST_P(BadNameTest, IsRefusedBeforeZ3StartsAsAnAtomOrAnAssertion) {
   RuleSolver solver("/nonexistent/z3");
   const std::string &name = GetParam();
   EXPECT_THAT(solver.Ask({.atoms = {name}, .assertions = {}}),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(solver.Ask({.atoms = {}, .times = {name}, .assertions = {}}),
               StatusIs(absl::StatusCode::kInvalidArgument));
   // An assertion with an empty name is an unnamed one.
   if (name.empty()) return;

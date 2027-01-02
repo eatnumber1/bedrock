@@ -174,6 +174,18 @@ INSTANTIATE_TEST_SUITE_P(
                         {"b",
                          "Before an agent pushes a branch, the agent must not "
                          "run a test."}}},
+        // No first push can be: each needs a run, and each run a push.
+        Clash{.name = "TwoDutiesThatMustEachBeDoneBeforeTheOther",
+              .rules = {{"a",
+                         "Before an agent pushes a branch, the agent must run "
+                         "a test."},
+                        {"b",
+                         "Before an agent runs a test, the agent must push a "
+                         "branch."}}},
+        Clash{.name = "ADutyThatMustBeDoneBeforeItself",
+              .rules = {{"a",
+                         "Before an agent runs a test, the agent must run the "
+                         "test."}}},
         // The agent of the first is the author or the reviewer, not both.
         Clash{.name = "OfTwoWhoCannotBeOne",
               .rules = {{"a",
@@ -522,6 +534,22 @@ INSTANTIATE_TEST_SUITE_P(
                         {"b",
                          "After an agent pushes a branch, the agent must not "
                          "run a test."}}},
+        // It has no end, but each can be done.
+        Peace{.name = "TwoDutiesThatEachFollowTheOther",
+              .rules = {{"a",
+                         "After an agent pushes a branch, the agent must run a "
+                         "test."},
+                        {"b",
+                         "After an agent runs a test, the agent must push a "
+                         "branch."}}},
+        // The push that the run asks for may be the one it was before.
+        Peace{.name = "ADutyBeforeWhatItAsksFor",
+              .rules = {{"a",
+                         "Before an agent pushes a branch, the agent must run "
+                         "a test."},
+                        {"b",
+                         "When an agent runs a test, the agent must push a "
+                         "branch."}}},
         Peace{.name = "BeforeAThingIsSoAndBeforeItIsNot",
               .rules = {{"a",
                          "Before a machine has KVM, an agent must push a "

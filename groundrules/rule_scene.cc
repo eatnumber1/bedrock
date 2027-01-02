@@ -144,6 +144,13 @@ std::string Scene::Which(const std::string &entity, std::string_view state) {
   return denied.has_value() ? NotOf(atom) : atom;
 }
 
+std::string Scene::Earlier(int first, int second) {
+  auto time = [&](int act) {
+    return *times_.insert(absl::StrCat("time", act)).first;
+  };
+  return absl::StrCat("(< ", time(first), " ", time(second), ")");
+}
+
 std::string Scene::Denied(const RuleClause &clause) {
   std::string &atom = denied_atoms_[clause.text];
   if (atom.empty()) {
@@ -249,7 +256,9 @@ bool Scene::Close() {
 }
 
 Question Scene::ToQuestion() && {
-  return {.atoms = std::move(atoms_), .assertions = std::move(assertions_)};
+  return {.atoms = std::move(atoms_),
+          .times = {times_.begin(), times_.end()},
+          .assertions = std::move(assertions_)};
 }
 
 }  // namespace groundrules

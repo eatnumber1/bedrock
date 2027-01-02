@@ -82,7 +82,8 @@ own, so test it too: `cd examples/rules && bazel test //...`.
 and asks Z3 about them. It is a test of bedrock alone: a project that uses the
 rules does not run it. It fails for:
 
-- contradictions, also of three rules or more, where one duty sets off another;
+- contradictions, also of three rules or more, where one duty sets off another,
+  or where each of some duties has to be done before the other;
 - conditions that hold only where another rule is broken;
 - permissions that nobody can use, and duties and bans that follow from others;
 - the lines of `docs/rules/examples.txt` of which the rules say something else
@@ -100,7 +101,11 @@ It knows of the words only what the word lists say: `verb fix fixes : change`,
 is missing hides a contradiction or makes one up: two conditions that exclude
 each other look as if both could hold until the word list says that one is `not`
 the other. Of the order of acts it reads only that what is done before a thing
-is not done after it. It follows a chain of three duties, and no longer one. A
+is not done after it, and that a duty before an act is done earlier than the
+act. Duties that set each other off for ever, with `after` or `when`, are no
+finding. It follows a chain of three duties, and no longer one. It misses a
+chain through somebody whom the first rule does not name, such as a gate between
+an author and a reviewer, and one of two duties that each have an `each`. A
 contradiction that needs no condition hides others, so correct it and run the
 test again. [rule_logic.h](rule_logic.h) says how a rule is read.
 
