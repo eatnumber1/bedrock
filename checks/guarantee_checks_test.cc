@@ -43,6 +43,17 @@ TEST(GuaranteesProvedTest, RefusesALibraryThatNoCallReaches) {
                           HasSubstr("fix: name it in the deps"))))
         << above;
   }
+  for (std::string_view files : {R"(["f.h"])", R"(["//x:f.h"])",
+                                 R"(["//y:f.h", "f.h"])", "[FILE]", "FILES"}) {
+    EXPECT_THAT(Unproved(absl::StrCat("cc_library(textual_hdrs = ", files,
+                                      ", deps = [\"//bedrock:guarantee\"])\n")),
+                ElementsAre(HasSubstr("x/BUILD.bazel:1: names")))
+        << files;
+  }
+  EXPECT_THAT(Unproved("cc_library(textual_hdrs = [\"//:f.h\"], "
+                       "deps = [\"//bedrock:guarantee\"])\n",
+                       "BUILD.bazel"),
+              ElementsAre(HasSubstr("BUILD.bazel:1: names")));
   EXPECT_THAT(Unproved("a_library(deps = [\"@bedrock//bedrock:guarantee\"])\n"),
               ElementsAre(HasSubstr("x/BUILD.bazel:1: names")));
 }
@@ -63,6 +74,10 @@ TEST(GuaranteesProvedTest, PassesOverWhatHasNoHeaderAndAnotherGuarantee) {
         Unproved(absl::StrCat(rule, "(deps = [\"//bedrock:guarantee\"])\n")),
         IsEmpty());
   }
+  EXPECT_THAT(Unproved("cc_library(textual_hdrs = [\"//y:f.h\", "
+                       "\"@z//y:f.h\"], "
+                       "deps = [\"//bedrock:guarantee\"])\n"),
+              IsEmpty());
   constexpr std::string_view kShort =
       "cc_library(name = \"a\", hdrs = [], deps = [\":guarantee\"])\n";
   EXPECT_THAT(Unproved(kShort), IsEmpty());
