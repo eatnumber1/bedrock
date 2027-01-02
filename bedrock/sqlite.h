@@ -34,6 +34,7 @@
 namespace bedrock::sqlite3 {
 
 class Connection;
+class Database;
 class Statement;
 struct ConnectionFactory;
 struct ConnectionState;
@@ -408,6 +409,7 @@ class Connection {
   Connection &operator=(const Connection &) = delete;
 
  private:
+  friend class Database;
   friend class Statement;
   friend struct ConnectionFactory;
 
@@ -423,6 +425,20 @@ class Connection {
   // calls this before touching db_.
   absl::Status EnsureReady();
   absl::Status EnsureReadySlow();
+
+  // The failure of a checkpoint, kept if it is one of the storage.
+  absl::Status CheckpointFailure();
+
+  // For a Database, whose commits others read beside. From now on no commit
+  // copies the log.
+  void LeaveLogToDatabase();
+  // Whether a commit has found the log at its threshold, and CopyLog() has not
+  // been OK since.
+  bool LogIsDue() const;
+  // Copies the log into the database, or is not OK. Ends each statement of this
+  // connection first: SQLite copies nothing while it reads.
+  absl::Status CopyLog();
+  void ResetStatements();
 
   // SQLite's hooks, whose argument is the ConnectionState. The body of a
   // transaction may not commit it: what is not 0 makes that a rollback.
