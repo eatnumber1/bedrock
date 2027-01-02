@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace bedrock {
@@ -67,6 +68,11 @@ struct PlantedLimits {
 std::string WithSwitches(std::string_view text,
                          std::span<const SwitchedMistake> mistakes,
                          const PlantedLimits &limits);
+
+// The bytes of the statement that begins on `line` of `text`, from 1, without
+// what is in a block that has statements of its own, as a lambda's body has.
+std::vector<std::pair<size_t, size_t>> StatementAt(std::string_view text,
+                                                   int line);
 
 // What the mistake is, for a reader: `line 12: "a > b" is always true`.
 std::string Describe(std::string_view text, const SwitchedMistake &mistake);

@@ -38,6 +38,14 @@ bool PrintedOfItsLine(const bedrock::Unproven &each) {
         each.test, each.untried);
     return true;
   }
+  if (each.does_not_compile) {
+    absl::PrintF(
+        "the mistake of the Catches line of %s does not compile: %s; fix: name "
+        "one that compiles, or drop the line; see "
+        "docs/rules/style/test-each-behaviour-one-way.md\n",
+        each.test, each.untrue);
+    return true;
+  }
   if (each.untrue.empty()) return false;
   absl::PrintF(
       "%s of %s %s; fix: name a mistake of which that is so, or drop the "

@@ -1780,66 +1780,134 @@ class Range {
       ASSIGN_OR_RETURN(groundrules::CommandResult result,
                        runner_->Run(command));
       if (result.exit_code == 0) return absl::OkStatus();
-      size_t dropped = 0;
+      std::vector<std::string> dropped;
       for (auto &[path, file] : planted) {
-        dropped +=
-            DropRefused(ErrorLines(result.output, path),
-                        build < kExactBuilds ? 0 : 1 << build, file.mistakes);
+        for (const SwitchedMistake &mistake : DropRefused(
+                 file.text, ErrorLines(result.output, path),
+                 build < kExactBuilds ? 0 : 1 << build, file.mistakes)) {
+          dropped.push_back(absl::StrCat("left out: ", path, ", ",
+                                         Describe(file.text, mistake)));
+        }
       }
-      if (dropped == 0) {
+      if (dropped.empty()) {
         return InternalErrorBuilder()
                << "does not build with the mistakes: " << result.output;
       }
-      say_(absl::StrCat("left out, as they do not compile: ", dropped));
+      say_(absl::StrCat("left out, as they do not compile: ", dropped.size()));
+      absl::c_for_each(dropped, say_);
     }
     return InternalErrorBuilder()
            << "still does not build after " << kMostBuilds << " tries";
   }
 
-  // Takes out the mistakes up to `around` lines from one of `lines`: at first,
-  // on each line that has one, the returns of a default alone, which many types
-  // refuse, so that the others get another build. If there is none, the next
-  // one on either side goes: the compiler may name the start of what a mistake
-  // is in, or a use of what is gone.
-  static size_t DropRefused(const absl::btree_set<int> &lines, int around,
-                            std::vector<SwitchedMistake> &mistakes) {
-    size_t before = mistakes.size();
-    for (int line : lines) {
-      auto is_there = [&](const SwitchedMistake &mistake) {
-        return mistake.first_line <= line + around &&
-               line - around <= mistake.last_line;
-      };
-      size_t defaults = 0;
-      if (around == 0) {
-        defaults = std::erase_if(mistakes, [&](const SwitchedMistake &mistake) {
-          return is_there(mistake) && mistake.kind == MistakeKind::kDefault;
-        });
-      }
-      if (defaults == 0) std::erase_if(mistakes, is_there);
-    }
-    if (mistakes.size() != before) return before - mistakes.size();
-    for (int line : lines) {
-      auto behind = absl::c_find_if(mistakes, [&](const SwitchedMistake &one) {
-        return one.first_line > line;
-      });
-      if (behind != mistakes.end()) behind = mistakes.erase(behind);
-      if (behind != mistakes.begin()) mistakes.erase(std::prev(behind));
-    }
-    return before - mistakes.size();
+  // Whether the switch of such a mistake can be of another type than the code,
+  // which then does not compile where the compiler asks for that type.
+  static bool CanChangeAType(const SwitchedMistake &mistake) {
+    return mistake.kind == MistakeKind::kDefault ||
+           mistake.kind == MistakeKind::kEmpty ||
+           mistake.kind == MistakeKind::kOther ||
+           mistake.kind == MistakeKind::kFewer;
   }
 
-  // The lines of `path` that the compiler names.
+  // Places in the mistakes of a file.
+  using Places = absl::btree_set<size_t>;
+
+  // Adds to `gone` those of `mistakes` that `is_one` says yes of. Whether there
+  // is one.
+  template <typename IsOne>
+  static bool Take(const std::vector<SwitchedMistake> &mistakes, Places &gone,
+                   IsOne is_one) {
+    bool any = false;
+    for (size_t at = 0; at < mistakes.size(); ++at) {
+      if (!is_one(mistakes[at])) continue;
+      gone.insert(at);
+      any = true;
+    }
+    return any;
+  }
+
+  // Adds to `gone` what an error on `line` of `text` is about. Of a line that
+  // has mistakes, the returns of a default alone, which many types refuse, so
+  // that the others get another build, or else all of them. A line with none is
+  // where the compiler names the start of what is wrong: of its statement,
+  // those that can change a type, or else all. With no mistake there either,
+  // and `around`, those near the line.
+  static void TakeOfLine(std::string_view text, int line, int around,
+                         const std::vector<SwitchedMistake> &mistakes,
+                         Places &gone) {
+    auto covers = [&](const SwitchedMistake &one) {
+      return one.first_line <= line && line <= one.last_line;
+    };
+    auto is_default = [&](const SwitchedMistake &one) {
+      return covers(one) && one.kind == MistakeKind::kDefault;
+    };
+    if (Take(mistakes, gone, is_default) || Take(mistakes, gone, covers)) return;
+    auto pieces = StatementAt(text, line);
+    auto in_it = [&](const SwitchedMistake &one) {
+      return absl::c_any_of(pieces, [&](const auto &piece) {
+        return piece.first <= one.start && one.start < piece.second;
+      });
+    };
+    auto changes_a_type = [&](const SwitchedMistake &one) {
+      return in_it(one) && CanChangeAType(one);
+    };
+    if (Take(mistakes, gone, changes_a_type) || Take(mistakes, gone, in_it) ||
+        around == 0) {
+      return;
+    }
+    Take(mistakes, gone, [&](const SwitchedMistake &one) {
+      return one.first_line <= line + around && line - around <= one.last_line;
+    });
+  }
+
+  // Adds to `gone` the next mistake on either side of each of `lines`: the
+  // compiler may name a use of what is gone.
+  static void TakeNeighbours(const absl::btree_set<int> &lines,
+                             const std::vector<SwitchedMistake> &mistakes,
+                             Places &gone) {
+    for (int line : lines) {
+      auto behind = static_cast<size_t>(
+          absl::c_find_if(
+              mistakes,
+              [&](const SwitchedMistake &one) { return one.first_line > line; }) -
+          mistakes.begin());
+      if (behind < mistakes.size()) gone.insert(behind);
+      if (behind > 0) gone.insert(behind - 1);
+    }
+  }
+
+  // Takes out of `mistakes`, those of `text`, what the errors on `lines` are
+  // about, and returns it. If that is nothing for every line, the neighbours.
+  static std::vector<SwitchedMistake> DropRefused(
+      std::string_view text, const absl::btree_set<int> &lines, int around,
+      std::vector<SwitchedMistake> &mistakes) {
+    Places gone;
+    for (int line : lines) TakeOfLine(text, line, around, mistakes, gone);
+    if (gone.empty()) TakeNeighbours(lines, mistakes, gone);
+    std::vector<SwitchedMistake> taken;
+    std::vector<SwitchedMistake> left;
+    for (size_t at = 0; at < mistakes.size(); ++at) {
+      (gone.contains(at) ? taken : left).push_back(mistakes[at]);
+    }
+    mistakes = std::move(left);
+    return taken;
+  }
+
+  // The lines of `path` that the compiler names in an error, or, if it has
+  // none there, in a note: a note may only say where a candidate is.
   static absl::btree_set<int> ErrorLines(std::string_view output,
                                          std::string_view path) {
     static const absl::NoDestructor<RE2> kError(
-        R"((?m)^(?:\./)?([\w./-]+):(\d+):\d+: (?:fatal )?(?:error|note):)");
-    absl::btree_set<int> lines;
+        R"((?m)^(?:\./)?([\w./-]+):(\d+):\d+: (?:fatal )?(error|note):)");
+    absl::btree_set<int> errors;
+    absl::btree_set<int> notes;
     std::string_view file;
+    std::string_view kind;
     int line = 0;
-    while (RE2::FindAndConsume(&output, *kError, &file, &line)) {
-      if (file == path) lines.insert(line);
+    while (RE2::FindAndConsume(&output, *kError, &file, &line, &kind)) {
+      if (file == path) (kind == "error" ? errors : notes).insert(line);
     }
-    return lines;
+    return errors.empty() ? notes : errors;
   }
 
   // Whether the run without a mistake of `user`, which has the number `last`,
@@ -2276,7 +2344,7 @@ class Range {
     named_now_ = absl::StrCat("the mistake that the Catches line of ",
                               mistake.test, " names in ", mistake.file);
     Names guarded = guarded_;
-    absl::Status tried = TryPlanted(trial, mistake, holders, pending);
+    absl::Status tried = TryBuilt(trial, mistake, holders, pending);
     if (was_alone) guarded_ = std::move(guarded);
     tried.Update(WriteStringToFile(path, text));
     return tried;
@@ -2443,6 +2511,30 @@ class Range {
     say_(absl::StrCat(test, " ", how));
     pending.found.untrue = std::move(how);
     return false;
+  }
+
+  // Tries `mistake`, which is planted now, if the tests build with it. One that
+  // does not compile is a finding of the line that names it.
+  absl::Status TryBuilt(const Trial &trial, const NamedMistake &mistake,
+                        const Holders &holders, Pending &pending) {
+    Names users = trial.others;
+    users.insert(trial.target);
+    std::vector<std::string> command =
+        Bazel({"build", "--noshow_progress", "--keep_going", "--color=no",
+               std::string(kNoChecks), "--"});
+    command.insert(command.end(), users.begin(), users.end());
+    ASSIGN_OR_RETURN(groundrules::CommandResult result, runner_->Run(command));
+    static const absl::NoDestructor<RE2> kError(
+        R"((?m)^((?:\./)?[\w./-]+:\d+:\d+: (?:fatal )?error: .*)$)");
+    std::string error;
+    // A build that fails without one is said by the run of the tests.
+    if (result.exit_code != 0 &&
+        RE2::PartialMatch(result.output, *kError, &error)) {
+      pending.found.does_not_compile = true;
+      pending.found.untrue = std::move(error);
+      return absl::OkStatus();
+    }
+    return TryPlanted(trial, mistake, holders, pending);
   }
 
   // `holders` have its case too, if that hangs.

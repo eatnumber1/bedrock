@@ -518,6 +518,79 @@ TEST_F(FindUnprovenTest, ADefaultThatDoesNotCompileLeavesTheOthersOfItsLine) {
                                 HasSubstr("(2 + (IsPlanted_(4)"))));
 }
 
+// A statement of several lines, with a lambda that has statements of its own.
+constexpr std::string_view kCall =
+    "int G() {\n"
+    "  return Call(\n"
+    "      [](int x) {\n"
+    "        return x != 1;\n"
+    "      },\n"
+    "      \"what\",\n"
+    "      2);\n"
+    "}\n";
+
+TEST_F(FindUnprovenTest, AnErrorAtTheStartOfACallTakesWhatCanChangeATypeInIt) {
+  Write("a/b.cc", kCall);
+  // As of a text that has to be a literal: at the call, and a note elsewhere.
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built, R"("" : "what")") ? 1 : 0,
+        .output = "a/b.cc:2:10: error: no matching function\n"
+                  "a/b.cc:1:5: note: candidate\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, SizeIs(2));
+  EXPECT_THAT(tools_.built[1],
+              AllOf(Not(HasSubstr(R"("" : "what")")),
+                    HasSubstr("static_cast<bool>(x != "),
+                    HasSubstr("(2 + (IsPlanted_(")));
+  EXPECT_THAT(said_, Contains("left out, as they do not compile: 1"));
+  EXPECT_THAT(said_, Contains(R"(left out: a/b.cc, line 6: `"what"` is empty)"));
+}
+
+TEST_F(FindUnprovenTest, AStatementWithNothingMoreThatChangesATypeGoesWhole) {
+  Write("a/b.cc", kCall);
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built, "(2 + (IsPlanted_(") ? 1 : 0,
+        .output = "a/b.cc:2:10: error: no matching function\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, SizeIs(3));
+  // The lambda's body is not of the statement.
+  EXPECT_THAT(tools_.built[2], HasSubstr("static_cast<bool>(x != "));
+}
+
+TEST_F(FindUnprovenTest, EveryKindThatCanChangeATypeGoesAtOnce) {
+  Write("a/b.cc",
+        "int G(int a) {\n"
+        "  if (a) return 0;\n"
+        "  else\n"
+        "    return Call('c', \"a|b\", 2);\n"
+        "}\n");
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built, R"('\1')") ? 1 : 0,
+        .output = "a/b.cc:3:3: error: no\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  EXPECT_THAT(said_, Contains("left out, as they do not compile: 5"));
+  ASSERT_THAT(tools_.built, SizeIs(2));
+  EXPECT_THAT(tools_.built[1], HasSubstr("(2 + (IsPlanted_("));
+}
+
+TEST_F(FindUnprovenTest, ANoteTakesNoMistakeWhileAnErrorDoes) {
+  Write("a/b.cc", kCall);
+  tools_.build = [](size_t build, std::string_view) {
+    return groundrules::CommandResult{
+        .exit_code = build == 1 ? 1 : 0,
+        .output = "a/b.cc:6:7: error: no\na/b.cc:7:7: note: see\n"};
+  };
+  EXPECT_THAT(Find(), IsOk());
+  ASSERT_THAT(tools_.built, SizeIs(2));
+  EXPECT_THAT(tools_.built[1], HasSubstr("(2 + (IsPlanted_("));
+}
+
 TEST_F(FindUnprovenTest, ABuildThatNoMistakeBreaksIsAnError) {
   tools_.build = [](size_t, std::string_view) {
     return groundrules::CommandResult{.exit_code = 1,
@@ -1391,6 +1464,35 @@ TEST_F(FindUnprovenTest, AnotherTestOfTheFileMayRunTheCase) {
 // The first test does not see the new case and passes with the mistake that is
 // named; the second shows the case to be alone. The line is untrue all the
 // same.
+TEST_F(FindUnprovenTest, ACatchesLineWhoseMistakeDoesNotCompileIsRefused) {
+  Name("S.New");
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built, "F(bool)") ? 1 : 0,
+        .output = "ERROR: a/BUILD:1:1: Compiling a/b.cc failed\n"
+                  "a/b.cc:1:7: error: no name\n"};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_EQ(unproven[0].test, "S.New");
+  EXPECT_TRUE(unproven[0].does_not_compile);
+  EXPECT_EQ(unproven[0].untrue, "a/b.cc:1:7: error: no name");
+  EXPECT_THAT(ReadFileToString(absl::StrCat(tree_, "/a/b.cc")),
+              ::absl_testing::IsOkAndHolds(kCode));
+}
+
+TEST_F(FindUnprovenTest, ABuildThatFailsWithNoErrorOfACompilerIsLeftToTheRun) {
+  Name("S.New");
+  tools_.build = [](size_t, std::string_view built) {
+    return groundrules::CommandResult{
+        .exit_code = absl::StrContains(built, "F(bool)") ? 1 : 0,
+        .output = "ERROR: a/BUILD:1:1: no such target\n"};
+  };
+  ASSERT_OK_AND_ASSIGN(std::vector<Unproven> unproven, Find());
+  ASSERT_THAT(unproven, SizeIs(1));
+  EXPECT_FALSE(unproven[0].does_not_compile);
+}
+
 TEST_F(FindUnprovenTest, AnUntrueLineIsRefusedThoughAnotherTestShowsItAlone) {
   Answer("let all = same_pkg_direct_rdeps(a/b_test.cc)",
          {.output = "//a:b_test\n//a:d_test\n"});

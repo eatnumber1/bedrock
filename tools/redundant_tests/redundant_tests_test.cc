@@ -181,6 +181,37 @@ TEST_F(OwnMistakesTest, ACaseWhoseCatchesLineIsUntrueIsRefused) {
                         "that its Catches line names in a/b.cc; fix: "));
 }
 
+TEST_F(OwnMistakesTest, ACaseWhoseCatchesMistakeDoesNotCompileIsRefused) {
+  Write("message",
+        "a: b\n\nCatches: S.New in a/b.cc: `return true` becomes "
+        "`return tru`; kind: none: x\n");
+  Write("errors", "a/b.cc:1:19: error: use of undeclared identifier 'tru'\n");
+  // The build of the planted mistakes is the one with the error limit.
+  Write("answers",
+        "git status\t0\tnothing\n"
+        "git merge-base\t0\tf00d\n"
+        "git diff\t0\tchanged\n"
+        "git log\t0\tmessage\n"
+        "git show f00d:MODULE.bazel\t0\tnothing\n"
+        "git show f00d:\t0\tbefore\n"
+        "query --noshow_progress --ui_event_filters=-info --output=label "
+        "kind('source\t0\tfiles\n"
+        " query \t0\ttest\n"
+        "ferror-limit\t0\tnothing\n"
+        " build \t3\terrors\n"
+        "--skip_incompatible_explicit_targets\t0\tpassed\n"
+        " test \t3\tnothing\n"
+        " info \t0\tlogs_at\n");
+  WriteLog(1, "OK", "OK");
+  WriteLog(2, "OK", "OK");
+  ASSERT_OK_AND_ASSIGN(Ended ended, RunTool());
+  EXPECT_EQ(ended.code, 3) << ended.output;
+  EXPECT_THAT(ended.output,
+              HasSubstr("the mistake of the Catches line of S.New does not "
+                        "compile: a/b.cc:1:19: error: use of undeclared "
+                        "identifier 'tru'; fix: "));
+}
+
 TEST_F(OwnMistakesTest, ACatchesLineThatNoRunTriesIsRefused) {
   Write("message",
         "a: b\n\nCatches: S.Old in a/b.cc: `return true` becomes "
