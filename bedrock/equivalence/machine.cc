@@ -2749,6 +2749,9 @@ absl::StatusOr<TermRef> Runner::Loaded(Machine &machine, Path &path,
   ASSIGN_OR_RETURN(TermRef value, LoadAny(machine, path, address, type,
                                           AlignmentAt(instruction)));
   if (instruction.is_volatile) {
+    // That it may be another does not set what was not set.
+    std::array values = {value};
+    RETURN_IF_ERROR(AreSet(machine, path, "a volatile read", values));
     Watch(machine, absl::StrCat("load", value->width), {address});
     // Whatever there is may have changed it.
     // Whoever did knows no address that was not in the memory.
