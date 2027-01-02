@@ -10,11 +10,13 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/proof/by_value.h"
@@ -60,10 +62,59 @@ void RewriteCopies(std::string &line) {
                R"(call void @proof_\1_n(ptr \3, ptr \5, i64 \6))");
 }
 
+// The text of a check, as crux names it.
+constexpr std::string_view kUndefinedArgument = "@proof_undefined_argument";
+
+// How much deeper in brackets `c` is than what is before it.
+int DepthOf(char c) {
+  if (absl::StrContains("([{<", c)) return 1;
+  return absl::StrContains(")]}>", c) ? -1 : 0;
+}
+
+// The arguments of the call in `line`, as they are written there, but for what
+// is in quotes: what is between the commas that stand in no other bracket.
+std::vector<std::string> ArgumentsOf(std::string_view line) {
+  static const absl::NoDestructor<RE2> kCallee(
+      R"re([@%]("[^"]*"|[-A-Za-z0-9_.$]+)\()re");
+  static const absl::NoDestructor<RE2> kQuoted(R"re("[^"]*")re");
+  if (!RE2::FindAndConsume(&line, *kCallee)) return {};
+  std::string text(line);
+  RE2::GlobalReplace(&text, *kQuoted, "");
+  std::vector<std::string> arguments = {""};
+  int depth = 1;
+  for (char c : text) {
+    depth += DepthOf(c);
+    if (depth == 0) break;
+    if (depth == 1 && c == ',') {
+      arguments.emplace_back();
+    } else {
+      arguments.back() += c;
+    }
+  }
+  return arguments;
+}
+
+// Whether the call in `line` is undefined, as it is given poison, or a vector
+// with some, where none may be.
+bool IsGivenUndefined(std::string_view line) {
+  static const absl::NoDestructor<RE2> kMayNotBe(
+      R"(\bnoundef\b.*[ <\[{]poison\b)");
+  static const absl::NoDestructor<RE2> kAssumed(
+      R"(@llvm\.assume\(i1 poison\b)");
+  return RE2::PartialMatch(line, *kAssumed) ||
+         absl::c_any_of(ArgumentsOf(line), [](std::string_view argument) {
+           return RE2::PartialMatch(argument, *kMayNotBe);
+         });
+}
+
 // A struct that a function returns in registers starts as undef, any value,
 // where LLVM starts it, or one field, as poison, which crux-llvm refuses to
 // touch (a field that is then never set stays unknown, and a check of it is
-// disproved).
+// disproved). So does an argument that is poison, as of a struct's field that
+// is not set. But where it may not be poison (noundef, llvm.assume's) the call
+// is undefined: clang leaves that of a program that is. Then a check fails
+// ahead of the call, if something comes to it. (Of the poison itself crux ends
+// without a verdict, also where the values that come to it are none.)
 void RewritePoison(std::string &line) {
   static const absl::NoDestructor<RE2> kWhole(
       R"((insertvalue \{[^}]*\}) poison,)");
@@ -74,9 +125,27 @@ void RewritePoison(std::string &line) {
   static const absl::NoDestructor<RE2> kPoison(R"(\bpoison\b)");
   RE2::Replace(&line, *kWhole, R"(\1 undef,)");
   RE2::Replace(&line, *kField, R"(\1 undef\2)");
-  if (RE2::PartialMatch(line, *kTakesPoison)) {
-    RE2::GlobalReplace(&line, *kPoison, "undef");
+  if (!RE2::PartialMatch(line, *kTakesPoison)) return;
+  bool is_undefined = IsGivenUndefined(line);
+  RE2::GlobalReplace(&line, *kPoison, "undef");
+  if (!is_undefined) return;
+  line = absl::StrCat("  call void @crucible_assert(i8 zeroext 0, ptr ",
+                      kUndefinedArgument, ", i32 0)\n", line);
+}
+
+// The text that RewritePoison's check has, and crucible_assert, if `module`
+// uses the one and lacks the other.
+void DefineWhatChecksUse(std::string &module) {
+  if (!absl::StrContains(module, kUndefinedArgument)) return;
+  static const absl::NoDestructor<RE2> kDeclared(
+      R"re((?m)^declare [^@\n]*@crucible_assert\()re");
+  if (!RE2::PartialMatch(module, *kDeclared)) {
+    absl::StrAppend(&module,
+                    "\ndeclare void @crucible_assert(i8 zeroext, ptr, i32)\n");
   }
+  absl::StrAppend(&module, "\n", kUndefinedArgument,
+                  " = private constant [22 x i8] "
+                  "c\"an undefined argument\\00\"\n");
 }
 
 void RewriteLine(std::string &line) {
@@ -239,12 +308,14 @@ std::string RewriteForCrux(std::string_view module,
   for (const Rewrite &rewrite : rewrites) {
     patterns.push_back(std::make_unique<RE2>(rewrite.pattern));
   }
-  return EachLine(module, [&](std::string &line) {
+  std::string made = EachLine(module, [&](std::string &line) {
     for (size_t i = 0; i < rewrites.size(); ++i) {
       RE2::Replace(&line, *patterns[i], rewrites[i].replacement);
     }
     RewriteLine(line);
   });
+  DefineWhatChecksUse(made);
+  return made;
 }
 
 std::string RewriteFromLlvm23(std::string_view module) {
