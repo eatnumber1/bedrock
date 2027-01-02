@@ -18,8 +18,8 @@ absl::btree_set<std::string> FunctionsDefinedIn(std::string_view module);
 // The symbols of the variables, not constant ones, that the function `entry`
 // may read or change: those that its text in `module` (llvm-dis) names, or the
 // text of what it names, and so on. An error if `module` does not define it.
-// Not those of Abseil, of libc++, of the C library and of the stubs
-// (`proof_...`), which are taken to do no harm.
+// Not those of Abseil and of libc++, and not those of the C library and of the
+// stubs that guarantee_list.cc names, which are taken to do no harm.
 absl::StatusOr<absl::btree_set<std::string>> GlobalsReachedFrom(
     std::string_view entry, std::string_view module);
 
