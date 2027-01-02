@@ -796,7 +796,9 @@ message names such a mistake, in any C++, `.bzl` or `.patch` file that the test
 uses and that is no test, and in code for tests only where the program plants,
 or in a `.bzl` that changes the `args` of the test.
 The line also says which kind was added to the program for it, or why it is of
-no kind, so that the program refuses fewer good tests with time.
+no kind, so that the program refuses fewer good tests with time. **A good test
+that it refuses is a defect of the program: fix it here, and do not work around
+it** ([the rule](docs/rules/style/test-each-behaviour-one-way.md)).
 
 The program tries the line of each case that it compares, also of one that the
 planted mistakes show to be alone, and of a new case in a file whose other
