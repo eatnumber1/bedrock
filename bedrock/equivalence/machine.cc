@@ -2808,6 +2808,17 @@ void Runner::End(Machine &machine, const std::string &name) {
   }
 }
 
+TermRef Runner::ZerosBelow(TermRef number) {
+  int width = number->width;
+  TermRef zeros = terms_.Constant(width, static_cast<uint64_t>(width));
+  for (int bit = width - 1; bit >= 0; --bit) {
+    zeros = terms_.Choose(terms_.Extract(number, bit, 1),
+                          terms_.Constant(width, static_cast<uint64_t>(bit)),
+                          zeros);
+  }
+  return zeros;
+}
+
 TermRef Runner::Swapped(TermRef value, int width) {
   std::vector<TermRef> parts;
   for (int begin = 0; begin < value->width; begin += width) {
@@ -2950,6 +2961,15 @@ absl::Status Runner::Intrinsic(Machine &machine, Path &path,
     return set(*number);
   }
   if (name == "llvm.assume") return Assume(machine, path, instruction);
+  if (name.starts_with("llvm.cttz.i") && operands[0]->width <= kAddress) {
+    TermRef is_none =
+        terms_.Equal(operands[0], terms_.Constant(operands[0]->width, 0));
+    // source: LLVM's language. The second one says whether 0 has no answer.
+    RETURN_IF_ERROR(Defined(machine, path, absl::StrCat("a call of ", name),
+                            operands,
+                            terms_.Not(terms_.Both(operands[1], is_none))));
+    return set(ZerosBelow(operands[0]));
+  }
   // Of what it does with them, nothing is known.
   if (IsOnlyOfItsNumbers(machine.version, instruction)) {
     // source: LLVM's language. `is.constant` is defined for any number.

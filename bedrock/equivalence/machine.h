@@ -706,6 +706,8 @@ class Runner {
   // other way around.
   TermRef Swapped(TermRef value, int width);
   TermRef SwappedWord(TermRef value);
+  // How many bits that are 0 a number of up to 64 has below its first 1.
+  TermRef ZerosBelow(TermRef number);
   absl::Status Assume(Machine &machine, Path &path,
                       const Instruction &instruction);
   // That `address` is a multiple of `number`, or nothing if that is no power of
