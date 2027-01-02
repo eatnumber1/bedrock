@@ -636,6 +636,20 @@ end:
   EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ"));
 }
 
+// They may be one, and need not be. So nothing may rest on either.
+TEST(PropertyTest, NothingIsKnownOfWhereTwoEqualConstantsAre) {
+  for (std::string_view is : {"eq", "ne"}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveText(absl::StrCat("@a = private unnamed_addr constant i32 7\n"
+                               "@b = private unnamed_addr constant i32 7\n"
+                               "define i1 @f() {\nentry:\n  %c = icmp ",
+                               is, " ptr @a, @b\n  ret i1 %c\n}\n"),
+                  "true f"));
+    EXPECT_THAT(FailuresOf(report), HasSubstr("the results differ")) << is;
+  }
+}
+
 TEST(PropertyTest, OnlyAWeakGlobalMayBeNull) {
   auto gives = [](std::string_view name) {
     return ProveText(

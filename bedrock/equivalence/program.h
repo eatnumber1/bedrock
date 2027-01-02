@@ -165,6 +165,10 @@ class Program {
   void PlaceGlobals();
   std::string Contents(Version version, const Global &global);
   std::string Place(Version version, const std::string &name);
+  // The address of a global that has one of its own: the same as in the other
+  // version, if that has it with the same `contents`.
+  std::string SharedPlace(Version version, const std::string &name,
+                          std::string_view contents);
   void FindEscaping();
   void FindPointedTo();
   void FindAccesses();

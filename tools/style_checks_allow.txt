@@ -100,7 +100,6 @@ bedrock/equivalence/program.cc|Program::DirectAccess|readability-function-cognit
 bedrock/equivalence/program.cc|Program::FindAccesses|readability-function-cognitive-complexity|50
 bedrock/equivalence/program.cc|Program::FindEscaping|readability-function-cognitive-complexity|58
 bedrock/equivalence/program.cc|Program::FindPointedTo|readability-function-cognitive-complexity|24
-bedrock/equivalence/program.cc|Program::Place|readability-function-cognitive-complexity|22
 bedrock/equivalence/program.cc|Program::SpansOf|readability-function-cognitive-complexity|17
 bedrock/equivalence/spec.cc|ParseLine|readability-function-cognitive-complexity|21
 bedrock/equivalence/term.cc|IsFar|readability-function-cognitive-complexity|21
