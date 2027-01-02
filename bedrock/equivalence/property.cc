@@ -182,22 +182,33 @@ absl::Status IsAssemblyThere(const Spec &spec, const Module &program) {
   return absl::OkStatus();
 }
 
-// Whether what `changes_only` names are parameters, and addresses.
-absl::Status AreAddresses(const Spec &spec, const Module &program) {
-  for (const auto &[name, parameters] : spec.changes_only) {
-    auto found = program.functions.find(name);
-    if (found == program.functions.end()) continue;
-    const std::vector<Value> &taken = found->second.parameters;
-    for (size_t parameter : parameters) {
-      if (parameter >= taken.size()) {
-        return InvalidArgumentErrorBuilder()
-               << name << " has no parameter " << parameter;
-      }
-      if (Known(taken[parameter].type)->kind != Type::Kind::kPointer) {
-        return InvalidArgumentErrorBuilder()
-               << "parameter " << parameter << " of " << name
-               << " is no address";
-      }
+// Whether `parameters` are some of `function`, and `are_addresses`.
+absl::Status AreParameters(const std::string &name, const Function &function,
+                           const absl::btree_set<size_t> &parameters,
+                           bool are_addresses) {
+  for (size_t parameter : parameters) {
+    if (parameter >= function.parameters.size()) {
+      return InvalidArgumentErrorBuilder()
+             << name << " has no parameter " << parameter;
+    }
+    if (are_addresses && Known(function.parameters[parameter].type)->kind !=
+                             Type::Kind::kPointer) {
+      return InvalidArgumentErrorBuilder()
+             << "parameter " << parameter << " of " << name << " is no address";
+    }
+  }
+  return absl::OkStatus();
+}
+
+// The same of what `changes_only` and `keeps_only` name. What is kept may be in
+// a number.
+absl::Status AreOfParameters(const Spec &spec, const Module &program) {
+  for (const auto *only : {&spec.changes_only, &spec.keeps_only}) {
+    for (const auto &[name, parameters] : *only) {
+      auto found = program.functions.find(name);
+      if (found == program.functions.end()) continue;
+      RETURN_IF_ERROR(AreParameters(name, found->second, parameters,
+                                    only == &spec.changes_only));
     }
   }
   return absl::OkStatus();
@@ -214,19 +225,17 @@ absl::Status AreCalled(const Spec &spec, const Module &program, bool of_a_cut) {
     }
   }
   RETURN_IF_ERROR(AreStandInsCalled(spec, program));
-  std::vector<std::string> promising(spec.keeps_none.begin(),
-                                     spec.keeps_none.end());
-  promising.insert(promising.end(), spec.frees_none.begin(),
-                   spec.frees_none.end());
-  for (const auto &[name, parameters] : spec.changes_only) {
-    promising.push_back(name);
+  std::vector<std::string> promising(spec.frees_none.begin(),
+                                     spec.frees_none.end());
+  for (const auto *only : {&spec.keeps_only, &spec.changes_only}) {
+    for (const auto &[name, parameters] : *only) promising.push_back(name);
   }
   promising.insert(promising.end(), spec.sets.begin(), spec.sets.end());
   for (const std::string &name : promising) {
     if (spec.trusted.contains(name)) continue;
     return InvalidArgumentErrorBuilder() << name << " is not trusted";
   }
-  return AreAddresses(spec, program);
+  return AreOfParameters(spec, program);
 }
 
 // Whether the type of a parameter says how large the object is that it is the
@@ -333,6 +342,25 @@ void AddFreesNone(const Spec &spec, Report &report) {
   }
 }
 
+// What is said of what a call changes and keeps.
+void AddOnly(const Spec &spec, Report &report) {
+  for (const auto &[name, parameters] : spec.keeps_only) {
+    AddSaid(spec, parameters.empty() ? "keeps_none" : "keeps_only", name,
+            absl::StrCat(" leaves no address that it is given in the memory",
+                         parameters.empty() ? "" : " but its parameters ",
+                         absl::StrJoin(parameters, ", ")),
+            report);
+  }
+  for (const auto &[name, parameters] : spec.changes_only) {
+    AddSaid(spec, parameters.empty() ? "changes_nothing" : "changes_only", name,
+            parameters.empty()
+                ? " changes no memory"
+                : absl::StrCat(" changes only what is at its parameters ",
+                               absl::StrJoin(parameters, ", ")),
+            report);
+  }
+}
+
 void AddAssumptions(const Spec &spec, Report &report) {
   for (const auto &[name, predicates] : spec.trusted) {
     if (spec.never.contains(name)) continue;
@@ -343,24 +371,13 @@ void AddAssumptions(const Spec &spec, Report &report) {
                                absl::StrJoin(predicates, " and "), " holds"),
             report);
   }
-  for (const std::string &name : spec.keeps_none) {
-    AddSaid(spec, "keeps_none", name,
-            " leaves no address that it is given in the memory", report);
-  }
+  AddOnly(spec, report);
   for (const std::string &name : spec.sets) {
     AddSaid(spec, "sets", name,
             " leaves no byte unset that it may set, also where it fails",
             report);
   }
   AddFreesNone(spec, report);
-  for (const auto &[name, parameters] : spec.changes_only) {
-    AddSaid(spec, "changes_only", name,
-            parameters.empty()
-                ? " changes no memory"
-                : absl::StrCat(" changes only what is at its parameters ",
-                               absl::StrJoin(parameters, ", ")),
-            report);
-  }
   AddSizes(spec, report);
   AddStandIns(spec, report);
 }

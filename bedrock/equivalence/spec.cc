@@ -20,6 +20,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -386,7 +387,6 @@ bool ParsePromise(std::string_view kind, const std::string &name, Words rest,
   static constexpr std::array kOfAName = {
       std::pair(std::string_view("assembly"), &Spec::assembly),
       std::pair(std::string_view("frees_none"), &Spec::frees_none),
-      std::pair(std::string_view("keeps_none"), &Spec::keeps_none),
       std::pair(std::string_view("sets"), &Spec::sets)};
   const auto *found = absl::c_find_if(
       kOfAName, [&](const auto &entry) { return entry.first == kind; });
@@ -411,11 +411,26 @@ bool ParseTurns(std::string_view kind, const std::string &name, Words rest,
   return true;
 }
 
-absl::Status ParseChanges(const std::string &name, Words rest, Spec &spec) {
-  // Two lines would each say that it changes no more than its own.
-  auto [found, is_new] = spec.changes_only.try_emplace(name);
+using Only = absl::btree_map<std::string, absl::btree_set<size_t>>;
+
+// Where a line `kind` belongs that names parameters, or `none`.
+Only *absl_nullable OnlyOf(std::string_view kind, bool none, Spec &spec) {
+  if (kind == (none ? "changes_nothing" : "changes_only")) {
+    return &spec.changes_only;
+  }
+  return kind == (none ? "keeps_none" : "keeps_only") ? &spec.keeps_only
+                                                      : nullptr;
+}
+
+// Into `only`: what says of the function that it is so of these parameters, and
+// of no more.
+absl::Status ParseOnly(std::string_view kind, const std::string &name,
+                       Words rest, Only &only) {
+  // Two lines would each say that it is no more than its own.
+  auto [found, is_new] = only.try_emplace(name);
   if (!is_new) {
-    return InvalidArgumentErrorBuilder() << "two lines `changes_only " << name;
+    return InvalidArgumentErrorBuilder()
+           << "two lines `" << kind << " " << name;
   }
   for (const std::string &word : rest) {
     ASSIGN_OR_RETURN(size_t parameter, Number(word));
@@ -434,7 +449,9 @@ absl::Status ParseLine(std::string_view kind, const std::string &name,
       ParseTurns(kind, name, rest, spec)) {
     return absl::OkStatus();
   }
-  if (kind == "changes_only") return ParseChanges(name, rest, spec);
+  if (auto *only = OnlyOf(kind, rest.empty(), spec); only != nullptr) {
+    return ParseOnly(kind, name, rest, *only);
+  }
   if (kind == "renamed" && rest.size() == 1) {
     spec.old_names[rest[0]] = name;
     return absl::OkStatus();
@@ -567,10 +584,10 @@ absl::StatusOr<Spec> ParseSpecOfTwo(std::string_view text,
       {"never", !spec.never.empty()},
       {"ends", !spec.ending.empty()},
       {"trusted", !spec.trusted.empty()},
-      {"keeps_none", !spec.keeps_none.empty()},
+      {"keeps_none` or `keeps_only", !spec.keeps_only.empty()},
       {"frees_none", !spec.frees_none.empty()},
       {"owed", !spec.owed.empty()},
-      {"changes_only", !spec.changes_only.empty()},
+      {"changes_nothing` or `changes_only", !spec.changes_only.empty()},
       {"sets", !spec.sets.empty()},
       {"stand_in", !spec.stand_ins.empty()},
       {"assembly", !spec.assembly.empty()}};
