@@ -60,6 +60,8 @@ op/hold_large:munmap 1
 op/hold_small 7709
 op/hold_small:allocations 18
 op/hold_small:held_bytes 7344
+op/per_cpu_own 87021
+op/per_cpu_walk 47021
 fn/errno	256000	free
 fn/errno	152037	malloc
 fn/errno	87000	bedrock::ErrnoToStatus(int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
@@ -311,3 +313,15 @@ fn/hold_small	14	0x000000000051d1f0
 fn/hold_small	10	operator delete(void*)
 fn/hold_small	10	operator delete(void*, unsigned long)
 fn/hold_small	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::CountBlocks(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0&, void>(absl::lts_20260817:...
+fn/per_cpu_own	39021	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountPerCpu(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::CountPer...
+fn/per_cpu_own	29000	sched_getcpu
+fn/per_cpu_own	11000	absl::lts_20260817::Mutex::unlock()
+fn/per_cpu_own	7000	absl::lts_20260817::Mutex::lock()
+fn/per_cpu_own	1000	bedrock::syscalls::sched_getcpu()
+fn/per_cpu_own	18	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
+fn/per_cpu_own	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::Count<bedrock::(anonymous namespace)::CountPerCpu(std::__1::basic_string_view<char, std::__1::char_traits<cha...
+fn/per_cpu_walk	29021	void bedrock::(anonymous namespace)::Counted<bedrock::(anonymous namespace)::CountPerCpu(std::__1::basic_string_view<char, std::__1::char_traits<char> >)::$_0>(bedrock::(anonymous namespace)::CountPer...
+fn/per_cpu_walk	11000	absl::lts_20260817::Mutex::unlock()
+fn/per_cpu_walk	7000	absl::lts_20260817::Mutex::lock()
+fn/per_cpu_walk	18	bedrock::CountInstructions(std::__1::basic_string_view<char, std::__1::char_traits<char> >, absl::lts_20260817::FunctionRef<void ()>)
+fn/per_cpu_walk	5	void absl::lts_20260817::functional_internal::InvokeObject<bedrock::(anonymous namespace)::Count<bedrock::(anonymous namespace)::CountPerCpu(std::__1::basic_string_view<char, std::__1::char_traits<cha...
