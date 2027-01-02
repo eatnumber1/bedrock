@@ -19,6 +19,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/equivalence/check.h"
 #include "bedrock/equivalence/property.h"
@@ -2329,6 +2330,49 @@ TEST(PropertyTest, WhatACallKeepsNoAddressOfIsNotFoundInTheMemory) {
   EXPECT_THAT(FailuresOf(report), Not(HasSubstr(":")));
 }
 
+// `%b` is given as a number, which may hold an address, too.
+TEST(PropertyTest, WhatACallKeepsOfSomeParametersIsNotOfTheOthers) {
+  constexpr std::string_view kFinds =
+      "@place = global ptr null\ndeclare void @takes(ptr, i64)\n"
+      "define i1 @f() {\nentry:\n"
+      "  %a = alloca i64, align 8\n  %b = alloca i64, align 8\n"
+      "  %to_b = ptrtoint ptr %b to i64\n"
+      "  call void @takes(ptr %a, i64 %to_b)\n"
+      "  store i64 1, ptr %a, align 8\n  store i64 1, ptr %b, align 8\n"
+      "  %p = load ptr, ptr @place, align 8\n  store i64 5, ptr %p, align 8\n"
+      "  %n = load i64, ptr ";
+  constexpr std::string_view kIsOne =
+      ", align 8\n  %one = icmp eq i64 %n, 1\n  ret i1 %one\n}\n";
+  for (auto [line, read, failure] :
+       {std::tuple("keeps_only takes 0", "%a", "the results differ"),
+        std::tuple("keeps_only takes 0", "%b", ""),
+        std::tuple("keeps_only takes 1", "%a", ""),
+        std::tuple("keeps_only takes 1", "%b", "the results differ"),
+        std::tuple("keeps_only takes 0 1", "%b", "the results differ")}) {
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        ProveText(absl::StrCat(kFinds, read, kIsOne),
+                  absl::StrCat("true f\ntrusted takes\n", line)));
+    EXPECT_EQ(report.same(), std::string_view(failure).empty())
+        << line << " " << read;
+    EXPECT_THAT(FailuresOf(report), HasSubstr(failure)) << line << " " << read;
+    EXPECT_THAT(report.pairs(), Contains("keeps_only takes"));
+  }
+  ASSERT_OK_AND_ASSIGN(
+      Report report, ProveText(absl::StrCat(kFinds, "%a", kIsOne),
+                               "true f\ntrusted takes\nkeeps_only takes 0 1"));
+  EXPECT_THAT(AssumedOf(report),
+              Contains("takes leaves no address that it is given in the memory "
+                       "but its parameters 0, 1"));
+  // A call that does not give the one that is kept leaves nothing there.
+  ASSERT_OK_AND_ASSIGN(
+      report,
+      ProveText(absl::StrReplaceAll(absl::StrCat(kFinds, "%a", kIsOne),
+                                    {{"(ptr %a, i64 %to_b)", "(ptr %a)"}}),
+                "true f\ntrusted takes\nkeeps_only takes 1"));
+  EXPECT_TRUE(report.same()) << FailuresOf(report);
+}
+
 // A call that makes an object where there was none: %q has eight bytes, and may
 // be at %p.
 constexpr std::string_view kMakes =
@@ -2405,11 +2449,11 @@ TEST(PropertyTest, WhatIsSaidOfAnOwedFunctionHasToBeProven) {
       Report report,
       ProveText(kUses,
                 "true f\ntrusted logs\nowed _Znwm\nkeeps_none _Znwm\n"
-                "frees_none _Znwm\nchanges_only _Znwm\nsets _Znwm"));
+                "frees_none _Znwm\nchanges_nothing _Znwm\nsets _Znwm"));
   constexpr std::string_view kNew = " operator new(unsigned long)";
   EXPECT_THAT(report.pairs(),
               ElementsAre(absl::StrCat("owed allocsize", kNew),
-                          absl::StrCat("owed changes_only", kNew),
+                          absl::StrCat("owed changes_nothing", kNew),
                           absl::StrCat("owed frees_none", kNew),
                           absl::StrCat("owed keeps_none", kNew),
                           absl::StrCat("owed new_handler", kNew),
@@ -2939,7 +2983,7 @@ TEST(PropertyTest, WhatACallMaySetIsUnsetAfterItWithoutALine) {
            {"trusted other\nsets other", kGivenAny, false},
            // It can't have set what it was not given.
            {"trusted other\nsets other", "call void @other(ptr %v)", true},
-           {"trusted other\nchanges_only other\nsets other",
+           {"trusted other\nchanges_nothing other\nsets other",
             "call void @other(ptr %unset)", true}}) {
     ASSERT_OK_AND_ASSIGN(
         Report report,
@@ -3027,8 +3071,8 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(
         // It was given `%a` before, and may have kept it.
         Changes{"", "%b, ptr %b", "%a", false},
-        Changes{"changes_only change", "%a, ptr %b", "%a", true},
-        Changes{"changes_only change", "%a, ptr %b", "%p", true},
+        Changes{"changes_nothing change", "%a, ptr %b", "%a", true},
+        Changes{"changes_nothing change", "%a, ptr %b", "%p", true},
         Changes{"changes_only change 0", "%a, ptr %b", "%b", true},
         Changes{"changes_only change 0", "%a, ptr %b", "%p", true},
         Changes{"changes_only change 0", "%a, ptr %b", "%a", false},
@@ -3054,7 +3098,7 @@ TEST(PropertyTest, WhatACallChangesIsListed) {
     std::string_view assumed;
   };
   for (auto [line, assumed] :
-       {Listed{.line = "changes_only changes",
+       {Listed{.line = "changes_nothing changes",
                .assumed = "changes changes no memory"},
         Listed{
             .line = "changes_only changes 0",
@@ -3352,7 +3396,7 @@ TEST(PropertyTest, APredicateIsOfAVariableAndNotOfARegisterOfItsName) {
     ASSIGN_OR_RETURN(
         Report report,
         ProveText(kNames, absl::StrCat("true ", claim, "\ntrusted g small\n",
-                                       "changes_only g")));
+                                       "changes_nothing g")));
     return FailuresOf(report);
   };
   EXPECT_THAT(failures_of("of_parameter"), IsOkAndHolds(Not(HasSubstr(":"))));
@@ -4036,8 +4080,10 @@ INSTANTIATE_TEST_SUITE_P(
         Wrong{"true f\nkeeps_none odd", "odd is not trusted", kTrusts},
         Wrong{"true f\nfrees_none odd", "odd is not trusted", kTrusts},
         Wrong{"true f\nowed changes", "no proof comes to changes", kTrusts},
-        Wrong{"true f\nchanges_only odd", "odd is not trusted", kTrusts},
+        Wrong{"true f\nchanges_nothing odd", "odd is not trusted", kTrusts},
         Wrong{"true keeps\ntrusted changes\nchanges_only changes 1",
+              "changes has no parameter 1", kTrusts},
+        Wrong{"true keeps\ntrusted changes\nkeeps_only changes 1",
               "changes has no parameter 1", kTrusts},
         Wrong{"true g\ntrusted again\nchanges_only again 0",
               "parameter 0 of again is no address", kTrusts},
@@ -4300,8 +4346,8 @@ INSTANTIATE_TEST_SUITE_P(
                "define void @g(ptr %p) {\nentry:\n  ret void\n}\n"
                "define i1 @f() {\nentry:\n  %v = alloca i32\n"
                "  call void @g(ptr %v)\n  ret i1 true\n}\n",
-               {"changes_only g", "keeps_none g", "trusted g"},
-               "trusted g\nkeeps_none g\nchanges_only g"},
+               {"changes_nothing g", "keeps_none g", "trusted g"},
+               "trusted g\nkeeps_none g\nchanges_nothing g"},
         // Its last byte is the object's last one.
         Paired{"InAnObject",
                "define i1 @f(ptr %p) {\nentry:\n"

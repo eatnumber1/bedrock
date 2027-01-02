@@ -67,7 +67,7 @@ _PROGRAM = "proof_only/any_listing.cc"
         plants = [
             planted(
                 name = plant,
-                src = _HEADER,
+                src = _PROGRAM if old.startswith("  return Is") else _HEADER,
                 check = check,
                 new = new,
                 old = old,
@@ -145,6 +145,23 @@ _PROGRAM = "proof_only/any_listing.cc"
                     "    if (records.size() > kNameAt && reclen == 0) " +
                     "continue;\n" +
                     "    if (reclen <= kNameAt ||",
+                ),
+                # Another holder of the error sees its count fall.
+                (
+                    "a_count_that_stays",
+                    "the results differ",
+                    "  return IsRightAtTheEnd(listing, at, any, walked);",
+                    "  bool is_right = IsRightAtTheEnd(listing, at, any, " +
+                    "walked);\n" +
+                    "  auto rep = *reinterpret_cast<const uintptr_t *>(&walked);\n" +
+                    "  if (rep == 0 || rep % 2 == 1) return is_right;\n" +
+                    "  const auto *count = reinterpret_cast<const int *>(rep);\n" +
+                    "  int held_twice = 0;\n" +
+                    "  {\n" +
+                    "    absl::Status other = walked;\n" +
+                    "    held_twice = *count;\n" +
+                    "  }\n" +
+                    "  return is_right && *count == held_twice;",
                 ),
                 (
                     "another_error",
