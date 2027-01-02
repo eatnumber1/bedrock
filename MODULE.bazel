@@ -686,7 +686,8 @@ http_archive(
 )
 
 # callgrind counts the instructions of an instruction_counts_test
-# (bedrock/testonly/instruction_counts_test.bzl).
+# (bedrock/testonly/instruction_counts_test.bzl), and lackey sees the memory that
+# those of a shared_memory_test use (bedrock/testonly/shared_memory_test.bzl).
 valgrind = use_repo_rule("//third_party/valgrind:valgrind.bzl", "valgrind")
 
 valgrind(

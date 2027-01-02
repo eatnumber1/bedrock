@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Debian's valgrind, whose callgrind counts the instructions of a program.
+"""Debian's valgrind, which sees what a program does.
 
 The pin and the licence are in README.md. A repository rule, because
 http_archive unpacks the package and not the data.tar.xz in it.
@@ -18,6 +18,7 @@ exports_files([
     # What valgrind.bin looks for in the directory that VALGRIND_LIB names.
     "libexec/valgrind/callgrind-amd64-linux",
     "libexec/valgrind/default.supp",
+    "libexec/valgrind/lackey-amd64-linux",
     "libexec/valgrind/vgpreload_core-amd64-linux.so",
 ])
 
