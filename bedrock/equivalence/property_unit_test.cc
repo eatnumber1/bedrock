@@ -3790,6 +3790,48 @@ INSTANTIATE_TEST_SUITE_P(
         Passing{"InARegister", "i8 @g(i64 inreg %a)", "i8 %p(i64 1)"}),
     [](const auto &passing) { return std::string(passing.param.name); });
 
+// What is asked of a count of the zeros below the first 1.
+struct Zeros {
+  std::string_view name;
+  std::string_view body;
+  std::string_view failure = {};
+};
+
+class ZerosTest : public testing::TestWithParam<Zeros> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ZerosTest, TheZerosBelowTheFirstOneAreCounted) {
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      ProveText(absl::StrCat("declare i64 @llvm.cttz.i64(i64, i1)\n"
+                             "define i1 @f(i64 %a) {\nentry:\n",
+                             GetParam().body, "  ret i1 %r\n}\n"),
+                "true f"));
+  EXPECT_EQ(report.same(), GetParam().failure.empty()) << GetParam().name;
+  EXPECT_THAT(FailuresOf(report), HasSubstr(GetParam().failure))
+      << GetParam().name;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    All, ZerosTest,
+    testing::Values(
+        // All bits up to the first 1, and no other, are those of `a ^ (a - 1)`.
+        Zeros{"UpToTheFirst",
+              "  %b = or i64 %a, -9223372036854775808\n"
+              "  %c = call i64 @llvm.cttz.i64(i64 %b, i1 true)\n"
+              "  %d = shl i64 2, %c\n  %e = sub i64 %d, 1\n"
+              "  %g = sub i64 %b, 1\n  %h = xor i64 %b, %g\n"
+              "  %r = icmp eq i64 %e, %h\n"},
+        Zeros{"OfNone",
+              "  %c = call i64 @llvm.cttz.i64(i64 0, i1 false)\n"
+              "  %r = icmp eq i64 %c, 64\n"},
+        Zeros{"OfNoneWhereThatHasNoAnswer",
+              "  %c = call i64 @llvm.cttz.i64(i64 %a, i1 true)\n"
+              "  %r = icmp ule i64 %c, 64\n",
+              "a call of llvm.cttz.i64"}),
+    [](const auto &zeros) { return std::string(zeros.param.name); });
+
 // The result of an assembly of which clang says that it is 0 or 1.
 struct Flag {
   std::string_view name;
