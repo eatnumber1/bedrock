@@ -263,6 +263,9 @@ class [[clang::annotate("bedrock::lent")]] Statement {
   sqlite3_stmt *absl_nullable stmt_ = nullptr;
   ConnectionState *absl_nonnull state_;
   bool has_secret_ = false;  // BindSecret
+  // Whether it is in the list that Connection::in_use_ begins, and the next.
+  bool is_in_use_ = false;
+  Statement *absl_nullable next_in_use_ = nullptr;
 };
 
 // A single SQLite connection. Move-only: exactly one Connection should own a
@@ -448,6 +451,9 @@ class [[clang::annotate("bedrock::lent")]] Connection {
   // connection first: SQLite copies nothing while it reads.
   absl::Status CopyLog();
   void ResetStatements();
+  // ResetStatements() for those alone that Prepared() has given since the last
+  // call: what it costs does not grow with the cache.
+  void ResetPrepared();
 
   // SQLite's hooks, whose argument is the ConnectionState. The body of a
   // transaction may not commit it: what is not 0 makes that a rollback.
@@ -486,6 +492,9 @@ class [[clang::annotate("bedrock::lent")]] Connection {
   // Owns every Statement handed out by Prepared(). unique_ptr so that
   // pointers returned by Prepared() stay valid across map rehashes.
   absl::flat_hash_map<std::string, std::unique_ptr<Statement>> statement_cache_;
+  // The first of those that Prepared() has given since the last
+  // ResetPrepared(): a list through them, as it needs no memory of its own.
+  Statement *absl_nullable in_use_ = nullptr;
   // Number of Transaction() calls currently nested (0 = no transaction
   // open). Only Transaction() and ReadTransaction() touch this.
   int savepoint_depth_ = 0;
