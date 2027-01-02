@@ -44,6 +44,7 @@ program links. Write a `|` in a cell as `\|`.
 | `bedrock/equivalence/samples/assembly_before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/assembly_now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/before.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
+| `bedrock/equivalence/samples/flags.c` | `(no coverage record)` | no program runs it: a test reads its text in LLVM's language |
 | `bedrock/equivalence/samples/now.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/predicates.c` | `(no coverage record)` | no program runs it: the tests compare its text in LLVM's language |
 | `bedrock/equivalence/samples/property.c` | `(no coverage record)` | no program runs it: a test proves its text in LLVM's language |
