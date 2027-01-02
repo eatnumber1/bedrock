@@ -1,0 +1,3 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::InstallFailureHandler() in bedrock/init.cc body=c5bf4a8318a2d769
+bedrock::Init(int, char **) body=12606b56f87b368f

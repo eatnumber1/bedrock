@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The check that the guarantee of a function is proved.
+// The checks that the guarantee of a function is proved, and that what has none
+// is listed.
 #ifndef GROUNDRULES_CHECKS_GUARANTEE_CHECKS_H_
 #define GROUNDRULES_CHECKS_GUARANTEE_CHECKS_H_
 
@@ -19,6 +20,13 @@ namespace groundrules {
 // refused, since the check would not know its name.
 std::vector<Refusal> GuaranteesProved(std::string_view path,
                                       std::string_view text);
+
+// The BUILD.bazel file `text` of bedrock has a cc_library that is not
+// `testonly`, and ends with proof_list_here(), which has a test of each library
+// above it refuse a function that nothing proves and that its list does not
+// have.
+std::vector<Refusal> ProofListsLast(std::string_view path,
+                                    std::string_view text);
 
 }  // namespace groundrules
 

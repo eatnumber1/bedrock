@@ -1,0 +1,7 @@
+# shrink-only: body approval=russ
+bedrock::ContextSwitches::Await() const body=26500de492bd0dcc
+bedrock::ContextSwitches::ContextSwitches(bedrock::ContextSwitches &&) body=dfe52b8c92d6fcfc
+bedrock::ContextSwitches::ContextSwitches(bedrock::FileDescriptor, void *, unsigned long) body=5270b57d75123397
+bedrock::ContextSwitches::Open(int) body=c5e551327161099c
+bedrock::ContextSwitches::~ContextSwitches() body=f0d3a378e87bde50
+bedrock::PerfEventOpenContextSwitches(int) body=cdb2d982c774133f

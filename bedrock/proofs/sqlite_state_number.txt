@@ -1,0 +1,11 @@
+# shrink-only: body approval=russ
+bedrock::sqlite3::AtomicNumber::AtomicNumber(unsigned long) body=acba0f465f4ec532
+bedrock::sqlite3::AtomicNumber::FetchAdd(unsigned long, std::memory_order) body=7590b5426ef71427
+bedrock::sqlite3::AtomicNumber::Load(std::memory_order) const body=a7f082de2d3ad0c4
+bedrock::sqlite3::AtomicNumber::Store(unsigned long, std::memory_order) body=31beaaa4d11ef95d
+bedrock::sqlite3::StateNumberOf::AfterShown() body=bacf7d156b596c07
+bedrock::sqlite3::StateNumberOf::Alone() body=c74d1c964a08e798
+bedrock::sqlite3::StateNumberOf::BeforeShown() body=c331dbef9dcde34e
+bedrock::sqlite3::StateNumberOf::IsNewest(unsigned long) const body=e534ce34555b602f
+bedrock::sqlite3::StateNumberOf::Now() const body=f89ff1d9bee8c976
+bedrock::sqlite3::StateNumberOf::OfSnapshot(unsigned long) body=834ffa176f614c5f

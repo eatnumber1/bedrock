@@ -1,0 +1,11 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::OnSigpipe(int) in bedrock/termination_signals.cc body=26980e20ff458295
+bedrock::(anonymous namespace)::OnTerminationSignal(int) in bedrock/termination_signals.cc body=4f0d2f04b10a66e5
+bedrock::SignalIgnoredByDefault() body=488aee1dcedd6bf4
+bedrock::TerminationFlag::IsSet() const body=4e0d877fd10dfcfa
+bedrock::TerminationFlag::Set() body=f3f2d88a429406ed
+bedrock::TerminationFlag::signals() const body=5ec922a2c1072f11
+bedrock::TerminationSignals::Install(bedrock::TerminationFlag &) body=f415773bf6065695
+bedrock::TerminationSignals::TerminationSignals(bedrock::TerminationFlag *) body=ce7a9e36be8f0804
+bedrock::TerminationSignals::TerminationSignals(bedrock::TerminationSignals &&) body=12cfe9b408ac021c
+bedrock::TerminationSignals::~TerminationSignals() body=89c2cf99d28806c4

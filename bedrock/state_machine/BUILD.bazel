@@ -3,6 +3,7 @@
 # steps: README.md.
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:proof_list.bzl", "proof_list_here")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 
@@ -173,3 +174,5 @@ cc_test(
 )
 
 style_findings_here(name = "style_findings")
+
+proof_list_here()

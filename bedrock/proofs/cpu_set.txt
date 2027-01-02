@@ -1,0 +1,3 @@
+# shrink-only: body approval=russ
+bedrock::CpuSetOf(int) body=9199495d26271d40
+bedrock::HaveACpuInCommon(const cpu_set_t &, const cpu_set_t &) body=9088541341b54ded

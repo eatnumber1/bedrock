@@ -1,0 +1,5 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::ReadToEnd(absl::FunctionRef<absl::StatusOr<unsigned long> (std::span<char>, unsigned long)>) in bedrock/proc_file.cc body=bfce0b005f2878ba
+bedrock::ReadMountinfo() body=698830a76fe7f5f7
+bedrock::ReadProcFile(const bedrock::FileDescriptor &) body=d9a7a3caf8156168
+bedrock::ReadProcFile(std::string_view) body=7fb3bc51392cda76

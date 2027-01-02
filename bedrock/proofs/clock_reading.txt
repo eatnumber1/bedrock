@@ -1,0 +1,7 @@
+# shrink-only: body approval=russ
+bedrock::ClockReading::ClockReading(absl::Time) body=03ea5b013c60a0cb
+bedrock::ClockReading::Failed(int) body=c4c3719ea6e81e16
+bedrock::ClockReading::TimeOrInfinitePast() const body=ef0e1046e4964f12
+bedrock::ClockReading::ToStatusOr() const body=e07d7b0c9c0aec3a
+bedrock::ClockReading::ok() const body=201a758418355c09
+bedrock::ClockReading::operator*() const body=ef0e1046e4964f12

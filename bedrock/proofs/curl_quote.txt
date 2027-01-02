@@ -1,0 +1,4 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::Quoted::Add(char) in bedrock/curl_quote.cc body=5d876c7c165ae5c3
+bedrock::CurlQuotedSize(unsigned long) body=328125526a1a9470
+bedrock::QuoteForCurl(std::string_view, std::span<char>) body=aea7f16cd48c3e61

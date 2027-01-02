@@ -1,0 +1,6 @@
+# shrink-only: body approval=russ
+bedrock::(anonymous namespace)::Run(void *) in bedrock/thread.cc body=b52f7def89f27c0f
+bedrock::Thread::Start(bedrock::Thread::Options, absl::AnyInvocable<void () &&>) body=1ae7c702735c58da
+bedrock::Thread::Thread(bedrock::Thread &&) body=5a32a9a075a3079c
+bedrock::Thread::Thread(unsigned long) body=692dca9cd107db15
+bedrock::Thread::~Thread() body=fc5460300b1a9af5

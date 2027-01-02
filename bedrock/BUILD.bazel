@@ -9,6 +9,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bedrock/proof:guarantees.bzl", "guarantees_here")
+load("//bedrock/proof:proof_list.bzl", "proof_list_here")
 load("//bedrock/testonly:instruction_counts_test.bzl", "instruction_counts_test")
 load("//bedrock/testonly:released_test.bzl", "released_test")
 load("//bedrock/testonly:shared_memory_test.bzl", "shared_memory_test")
@@ -1881,3 +1882,5 @@ guarantees_here(
 )
 
 style_findings_here()
+
+proof_list_here()

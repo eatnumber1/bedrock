@@ -1,0 +1,2 @@
+# shrink-only: body approval=russ
+bedrock::ReadEnvironment() body=50afbcc703f4f128
