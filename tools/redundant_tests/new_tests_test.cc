@@ -38,8 +38,10 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -681,7 +683,10 @@ TEST_F(FindUnprovenTest, ACaseThatDidNotRunWithItsNamedMistakeIsNoVerdict) {
 
 TEST_F(FindUnprovenTest, TriesNoMistakeOfACaseThatIsNotNew) {
   Name("S.Gone");
-  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(SizeIs(1)));
+  // S.New, which no line speaks for, and the line itself.
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(
+                          ElementsAre(Field(&Unproven::test, "S.New"),
+                                      Field(&Unproven::test, "S.Gone"))));
   // A run of the mistake that is named has none of those that are planted.
   EXPECT_THAT(tools_.commands, Not(Contains(HasSubstr("NUMBERS=,, "))));
 }
@@ -705,6 +710,71 @@ TEST_F(FindUnprovenTest, AMistakeThatCannotBeTriedIsAnError) {
   Name("S.New", "a/b_test.bzl");
   EXPECT_THAT(Find(), StatusIs(absl::StatusCode::kInvalidArgument,
                                HasSubstr("a mistake in a/b_test.bzl, which")));
+}
+
+// A line that no run tries is a claim that nothing checks.
+TEST_F(FindUnprovenTest, RefusesACatchesLineThatNoRunTries) {
+  auto untried = [](std::string_view test, std::string_view why) {
+    return AllOf(Field(&Unproven::test, test), Field(&Unproven::untried, why));
+  };
+  constexpr std::string_view kNotNew =
+      "no case of that name is new; fix: name a new case in the line, or "
+      "leave the line out";
+  // One that is not new.
+  Name("S.Old");
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(
+                          Contains(untried("S.Old", kNotNew))));
+  // No case is new.
+  Answer("git show", {.output = "TEST(S, New) {}\nTEST(S, Old) {}\n"
+                                "TEST(S, Moved) {}\n"});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(
+                          ElementsAre(untried("S.Old", kNotNew))));
+}
+
+TEST_F(FindUnprovenTest, RefusesACatchesLineOfATestThatUsesNoCode) {
+  // A line that pins the kernel does not let a named one pass.
+  Answer("git log",
+         {.output = "a: b\n\nCatches: S.New pins the kernel's "
+                    "`fs/x.c:f` (Linux v6.8)\n"
+                    "Catches: S.New in a/b.cc: `F(bool a)` becomes `F(bool)`; "
+                    "kind: none: x\n"});
+  Answer("kind('source file'", {.output = "//a:b_test.cc\n"});
+  EXPECT_THAT(
+      Find(),
+      ::absl_testing::IsOkAndHolds(ElementsAre(AllOf(
+          Field(&Unproven::test, "S.New"),
+          Field(&Unproven::untried,
+                "//a:b_test uses no code directly; fix: have the test use "
+                "the code of the line directly, or leave the line out")))));
+}
+
+// Such as one that no unit test has: another machine or a later tree may run
+// it.
+TEST_F(FindUnprovenTest, SaysThatTheLineOfACaseThatIsNotJudgedIsNotTried) {
+  Name("S.New");
+  Answer("let all = same_pkg_direct_rdeps(a/b_test.cc) in kind(cc_test, ", {});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_, Contains("not tried, as its case is not judged: the "
+                              "Catches line of S.New in a/b.cc"));
+}
+
+// What is gone says nothing of what a new case catches, so its line is tried,
+// though nobody judges whether it repeats another.
+TEST_F(FindUnprovenTest, TriesTheLineOfACaseThatComesAsOthersGo) {
+  Answer("git show f00d:a/b_test.cc", {.output = "TEST(S, Old) {}\n"
+                                                 "TEST(S, OldName) {}\n"});
+  Name("S.New");
+  // Nothing but the line is said of it: no planted mistake fails it.
+  EndWithIt({{"S.New", "FAILED"}, {"S.Old", "OK"}});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(said_,
+              Contains("not judged, as 1 other cases are gone: a/b_test.cc"));
+  EXPECT_THAT(said_, Not(Contains(HasSubstr("not tried"))));
+  EndWithIt({{"S.New", "OK"}, {"S.Old", "OK"}});
+  EXPECT_THAT(Find(), ::absl_testing::IsOkAndHolds(ElementsAre(Field(
+                          &Unproven::untrue,
+                          "does not fail with the mistake that its Catches "
+                          "line names in a/b.cc"))));
 }
 
 TEST_F(FindUnprovenTest, ALostLogOfAMistakeSaysNothing) {

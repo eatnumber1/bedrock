@@ -33,7 +33,8 @@ struct NewTestsOptions {
   std::vector<std::string> bazel = {"bazel"};
 };
 
-// A new case that may repeat `others`, or whose Catches line is untrue.
+// A new case that may repeat `others`, or whose Catches line is untrue, or a
+// Catches line that no run tried.
 struct Unproven {
   std::string test = {};
   std::string target = {};
@@ -47,6 +48,9 @@ struct Unproven {
   // What is not so of what its Catches line says, as "does not fail with the
   // mistake ...". Empty: no line was found untrue.
   std::string untrue = {};
+  // Why no run tried what its Catches line says, and what to do, as "no case
+  // of that name is new; fix: ...". Empty: not refused for that.
+  std::string untried = {};
 };
 
 // `runner` starts its programs in the tree. `say` gets a line of text for each
