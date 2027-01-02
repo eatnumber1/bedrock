@@ -3625,6 +3625,8 @@ absl::Status Runner::GoIn(Machine &machine, Path &path, const Function &callee,
 }
 
 bool Runner::IsDoneHere(const Instruction &call) const {
+  // A register may have the name of any of them.
+  if (call.callee.kind != Value::Kind::kGlobal) return false;
   return IsIntrinsic(call.callee.name) ||
          (HasProperties() &&
           (call.callee.name == kHasObject || call.callee.name == kIsObject));

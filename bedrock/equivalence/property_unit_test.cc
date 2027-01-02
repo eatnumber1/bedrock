@@ -808,6 +808,26 @@ INSTANTIATE_TEST_SUITE_P(
              "  %a = load i32, ptr @one, align 4\n"
              "  %c = icmp eq i32 %a, 1\n  ret i1 %c\n}\n",
              "the results differ"},
+        // A global and a register may have one name.
+        Said{"AGlobalNamedAsTheAddressOfAnAllocator",
+             "%struct.a = type { ptr, ptr }\n"
+             "@ops = global ptr null, align 8\n"
+             "define i1 @f(ptr %s) {\nentry:\n"
+             "  %ops = getelementptr %struct.a, ptr %s, i32 0, i32 0\n"
+             "  %g = load ptr, ptr @ops, align 8\n"
+             "  %p = call ptr %g(i64 4)\n"
+             "  %none = icmp eq ptr %p, null\n"
+             "  br i1 %none, label %end, label %read\nread:\n"
+             "  %b = load i8, ptr %p, align 1\n"
+             "  %c = icmp eq i8 %b, 0\n  ret i1 %c\n"
+             "end:\n  ret i1 true\n}\n",
+             "the results differ", "", "allocator struct.a 0 0"},
+        Said{"ARegisterNamedAsAFunctionOfAProperty",
+             "define i1 @f(ptr %bedrock_has_object) {\nentry:\n"
+             "  %v = alloca i64, align 8\n"
+             "  %is = call i1 %bedrock_has_object(ptr %v, i64 8)\n"
+             "  ret i1 %is\n}\n",
+             "the results differ"},
         // What a function has to be given is proven of a variable, by its size.
         Said{"TooSmallAnObject",
              "declare i1 @bedrock_has_object(ptr, i64)\n"
