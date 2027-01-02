@@ -914,7 +914,10 @@ TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   TermRef few = terms_.Constant(kAddress, kFew);
   TermRef byte = terms_.Constant(kByte, kFew);
   TermRef other = terms_.AnyMemory("other");
-  auto load = [&](TermRef memory) { return terms_.Load(memory, x_, kAddress); };
+  terms_.Give(x_wide_);
+  auto load = [&](TermRef memory) {
+    return terms_.Load(memory, x_wide_, kAddress);
+  };
   auto is_elsewhere = [&](TermRef address) {
     // The second time from what it found at the first.
     bool first = terms_.IsElsewhere(address, v);
@@ -934,6 +937,51 @@ TEST_F(FormsTest, WhatIsMadeOfAnAddressMayBeOne) {
   EXPECT_TRUE(is_elsewhere(load(terms_.Copy(memory_, at_, memory_, at_, at_))));
   EXPECT_FALSE(is_elsewhere(load(terms_.Copy(memory_, at_, other, at_, at_))));
   EXPECT_FALSE(is_elsewhere(terms_.Apply(kAddress, "f", {at_})));
+  // Nor is there an operation that leaves out what it is made of.
+  for (Op op : {Op::kUnsignedDivide, Op::kUnsignedRemainder, Op::kSignedDivide,
+                Op::kSignedRemainder, Op::kShiftLeft, Op::kShiftRight,
+                Op::kArithmeticShiftRight, Op::kAnd, Op::kOr, Op::kXor}) {
+    EXPECT_FALSE(is_elsewhere(terms_.Binary(op, v, x_wide_)));
+    EXPECT_FALSE(is_elsewhere(terms_.Binary(op, x_wide_, v)));
+  }
+  EXPECT_FALSE(is_elsewhere(terms_.Multiply(v, x_wide_)));
+  for (Op op : {Op::kUnsignedLess, Op::kSignedLess}) {
+    EXPECT_FALSE(
+        is_elsewhere(terms_.Choose(terms_.Less(op, v, x_wide_), at_, x_wide_)));
+  }
+  // A place that is found by the address says which it is.
+  TermRef part = terms_.Extract(v, 0, kByte);
+  TermRef wide = terms_.ZeroExtend(part, kAddress);
+  TermRef at_part = terms_.Add(at_, wide);
+  terms_.Derive(at_part, at_);
+  for (TermRef memory : {terms_.Fill(memory_, at_, at_, part),
+                         terms_.Fill(memory_, at_, wide, byte),
+                         terms_.Fill(memory_, at_part, at_, byte),
+                         terms_.Store(memory_, at_part, byte),
+                         terms_.Copy(memory_, at_part, memory_, at_, at_),
+                         terms_.Copy(memory_, at_, memory_, at_part, at_),
+                         terms_.Copy(memory_, at_, memory_, at_, wide)}) {
+    EXPECT_FALSE(is_elsewhere(load(memory)));
+  }
+  EXPECT_FALSE(is_elsewhere(terms_.Load(terms_.Table(0), at_part, kAddress)));
+  // Which variable it is in says nothing, but where in it does.
+  auto in_v = [&](TermRef base, TermRef offset) {
+    TermRef place = terms_.Add(base, offset);
+    terms_.Derive(place, base);
+    return terms_.Load(memory_, place, kAddress);
+  };
+  EXPECT_TRUE(is_elsewhere(terms_.Load(memory_, v, kAddress)));
+  EXPECT_TRUE(is_elsewhere(terms_.Load(memory_, terms_.Add(v, few), kAddress)));
+  EXPECT_TRUE(is_elsewhere(in_v(v, x_wide_)));
+  EXPECT_FALSE(is_elsewhere(in_v(w, wide)));
+  // So does how far it is from there to a number that is known.
+  EXPECT_FALSE(is_elsewhere(in_v(v, terms_.Subtract(v, x_wide_))));
+  // It is `v` that says where in the other.
+  EXPECT_FALSE(is_elsewhere(in_v(at_, v)));
+  // No longer known to be in `v`.
+  TermRef either = terms_.Add(v, x_wide_);
+  terms_.Derive(either, x_wide_);
+  EXPECT_FALSE(is_elsewhere(terms_.Load(memory_, either, kAddress)));
 }
 
 // No proof: tried none, as this makes terms of any memory, on the heap, which
@@ -981,8 +1029,9 @@ TEST_F(FormsTest, WhatACallLeavesHasOnlyTheAddressesItKnew) {
   EXPECT_THAT(variables(holds_w), Optional(Variables({w})));
   // Where it is written says nothing of what is.
   EXPECT_THAT(variables(terms_.Store(memory_, v, few)), Optional(Variables()));
-  EXPECT_THAT(variables(terms_.Load(holds_w, x_wide_, kAddress)),
+  EXPECT_THAT(variables(terms_.Load(holds_w, at_, kAddress)),
               Optional(Variables({w})));
+  EXPECT_EQ(variables(terms_.Load(holds_w, x_wide_, kAddress)), std::nullopt);
   EXPECT_THAT(variables(terms_.Copy(memory_, at_, holds_w, at_, at_)),
               Optional(Variables({w})));
   // Another number may be any address.

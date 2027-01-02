@@ -260,6 +260,13 @@ class Terms {
   // Whether the number, or what is in the memory, was there before `variable`,
   // so has not its address.
   bool IsOlder(TermRef term, TermRef variable);
+  // What `term` is made of. A number that is read says which place it was read
+  // from, as in a table that has each number at itself, and a memory says where
+  // it was written. But which variable or global a place is in says nothing.
+  std::vector<TermRef> NumbersIn(TermRef term) const;
+  // What says where in a variable or a global `address` is, or `address` itself
+  // if it is not known to be in one.
+  std::vector<TermRef> OffsetIn(TermRef address) const;
 
   TermRef Keep(Term term) ABSL_ATTRIBUTE_LIFETIME_BOUND;
   TermRef Make(Op op, int width, std::vector<TermRef> arguments,
