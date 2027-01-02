@@ -656,7 +656,8 @@ absl::StatusOr<size_t> readlinkat(DirFd dirfd, std::string_view path, char *buf,
                                   size_t size);
 // fgetxattr(2)/flistxattr(2): one call each, returning the size. A null
 // `value`/`list` with size 0 asks for the size needed. The size-then-read
-// loop (the value can grow in between) is backing.cc's.
+// loop (the value can grow in between) is backing.cc's. fgetxattr and getxattr
+// fail with EUCLEAN where the kernel answers with a negative length.
 absl::StatusOr<size_t> fgetxattr(const FileDescriptor &fd,
                                  std::string_view name, void *value,
                                  size_t size);

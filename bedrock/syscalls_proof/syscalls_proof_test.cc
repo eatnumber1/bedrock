@@ -7,7 +7,8 @@
 //   what the call answered. A count is then what the call gave, so no more than
 //   was asked for (but for the size of an extended attribute, or of their
 //   names, which a count of 0 asks for). The errno that a call leaves without
-//   failing is not looked at;
+//   failing is not looked at. A negative length of an extended attribute is an
+//   EUCLEAN;
 // - a descriptor that a call makes is owned: it is closed once, when its owner
 //   ends, and no other is.
 //
