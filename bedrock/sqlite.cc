@@ -526,6 +526,7 @@ Connection &Connection::operator=(Connection &&o) noexcept {
   state_->connection = this;
   o.state_->connection = &o;
   swap(statement_cache_, o.statement_cache_);
+  swap(in_use_, o.in_use_);
   swap(savepoint_depth_, o.savepoint_depth_);
   swap(sync_transaction_, o.sync_transaction_);
   swap(undo_failed_, o.undo_failed_);
@@ -557,6 +558,7 @@ absl::Status Connection::Close() {
   }
   // Finalize every statement we cached before closing, so sqlite3_close
   // doesn't fail with SQLITE_BUSY because of our own outstanding statements.
+  in_use_ = nullptr;
   statement_cache_.clear();
   int rc = sqlite3_close(db_);
   if (rc != SQLITE_OK) {
@@ -628,6 +630,16 @@ void Connection::ResetStatements() {
        stmt = sqlite3_next_stmt(db_, stmt)) {
     // It mirrors the failure of the last step, which the caller had.
     sqlite3_reset(stmt);
+  }
+}
+
+void Connection::ResetPrepared() {
+  while (in_use_ != nullptr) {
+    Statement &stmt = *in_use_;
+    // As above.
+    sqlite3_reset(stmt.Get());
+    stmt.is_in_use_ = false;
+    in_use_ = stmt.next_in_use_;
   }
 }
 
@@ -782,7 +794,12 @@ absl::Status Connection::ExecScript(std::string_view sql) {
 
 absl::StatusOr<Statement *> Connection::Prepared(std::string_view sql) {
   RETURN_IF_ERROR(EnsureReady());
-  return Cached(sql);
+  ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
+  if (!stmt->is_in_use_) {
+    stmt->is_in_use_ = true;
+    stmt->next_in_use_ = std::exchange(in_use_, stmt);
+  }
+  return stmt;
 }
 
 absl::StatusOr<Statement *> Connection::Cached(std::string_view sql) {

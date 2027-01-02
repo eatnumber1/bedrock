@@ -101,6 +101,55 @@ class DatabaseTest : public ::testing::Test {
   ScopedTmpfsDirectory tmp_;
 };
 
+// What a body leaves in the middle of its rows must not reach the next Write(),
+// which could not drop the table.
+TEST_F(DatabaseTest, AStatementEndsWithTheWriteThatLeftItOpen) {
+  absl::Status failure = absl::AbortedError("the body's own");
+  struct Case {
+    std::string name;
+    std::string left_open = "SELECT 1 FROM b";
+    absl::Status status = absl::OkStatus();
+    bool is_nested = false;
+  };
+  for (const Case &c : std::vector<Case>{
+           {.name = "ok"},
+           {.name = "wrote",
+            .left_open = "INSERT INTO b VALUES (3), (4) RETURNING v"},
+           {.name = "failed", .status = failure},
+           {.name = "nested", .status = failure, .is_nested = true},
+       }) {
+    SCOPED_TRACE(c.name);
+    ASSERT_OK_AND_ASSIGN(Database db, Make(c.name));
+    ASSERT_THAT(Write(db, "INSERT INTO b VALUES (1), (2)"), IsOk());
+    auto passes_over_nested = [&](Transaction &t) -> absl::Status {
+      auto leave_open = [&]() -> absl::Status {
+        ASSIGN_OR_RETURN(Statement * left, t.Prepared(c.left_open));
+        EXPECT_THAT(left->Step(), IsOkAndHolds(true));
+        return c.status;
+      };
+      if (!c.is_nested) return leave_open();
+      EXPECT_EQ(t.Nested(leave_open), c.status);
+      return absl::OkStatus();
+    };
+    EXPECT_EQ(db.Write(passes_over_nested),
+              c.is_nested ? absl::OkStatus() : c.status);
+    EXPECT_THAT(Write(db, "DROP TABLE b"), IsOk());
+  }
+}
+
+TEST_F(DatabaseTest, AStatementThatFailedServesTheNextWrite) {
+  ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
+  ASSERT_THAT(Write(db, "CREATE UNIQUE INDEX once ON t (v)"), IsOk());
+  auto add = [](Transaction &t) -> absl::Status {
+    ASSIGN_OR_RETURN(Statement * insert, t.Prepared(kAddOne));
+    return insert->Step().status();
+  };
+  ASSERT_THAT(db.Write(add), IsOk());
+  ASSERT_THAT(db.Write(add), Not(IsOk()));
+  ASSERT_THAT(Write(db, "DELETE FROM t"), IsOk());
+  EXPECT_THAT(db.Write(add), IsOk());
+}
+
 TEST_F(DatabaseTest, ATransactionIsSeenByItsBodyAndThenByAllOrNone) {
   ASSERT_OK_AND_ASSIGN(Database db, Make("db"));
   constexpr int64_t kResult = 7;
