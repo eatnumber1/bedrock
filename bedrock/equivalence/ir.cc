@@ -220,8 +220,13 @@ class Parser {
   absl::StatusOr<Module> Parse() {
     void_ = NewType({.kind = Type::Kind::kVoid});
     pointer_ = NewType({.kind = Type::Kind::kPointer, .bits = kPointerBits});
-    float_ = NewType({.kind = Type::Kind::kFloat, .bits = kPointerBits / 2});
     double_ = NewType({.kind = Type::Kind::kFloat, .bits = kPointerBits});
+    types_of_words_ = {{"void", void_},
+                       {"ptr", pointer_},
+                       {"float", NewType({.kind = Type::Kind::kFloat,
+                                          .bits = kPointerBits / 2})},
+                       {"double", double_},
+                       {"token", NewType({.kind = Type::Kind::kToken})}};
     while (!tokens_.at_end()) RETURN_IF_ERROR(ParseLine());
     RETURN_IF_ERROR(names_);
     OpenAliased();
@@ -661,16 +666,13 @@ class Parser {
   absl::StatusOr<TypeRef> ParseType() {
     std::string_view token = tokens_.Take();
     int bits = 0;
-    if (token == "void") return void_;
-    if (token == "ptr") return pointer_;
+    auto word = types_of_words_.find(token);
+    if (word != types_of_words_.end()) return Known(word->second);
     if (token.starts_with('i') && absl::SimpleAtoi(token.substr(1), &bits)) {
       if (bits > kPointerBits && bits != kWideBits) {
         return tokens_.Unknown("a wide integer");
       }
       return Integer(bits);
-    }
-    if (token == "float" || token == "double") {
-      return token == "float" ? float_ : double_;
     }
     if (token.starts_with('%')) {
       used_.push_back(&Named(NameOf(token)));
@@ -699,7 +701,8 @@ class Parser {
       value.name = NameOf(token);
       return value;
     }
-    if (token == "undef" || token == "poison") {
+    bool is_no_token = token == "none" && type->kind == Type::Kind::kToken;
+    if (token == "undef" || token == "poison" || is_no_token) {
       value.kind = Value::Kind::kUndefined;
       return value;
     }
@@ -1321,11 +1324,13 @@ class Parser {
 
   // A hint such as `!range !7`, but for its last token.
   absl::Status ParseHint(Instruction &instruction, const Function &function) {
-    // They promise nothing, but for !noundef. There a number that nobody set is
-    // no error yet, but is never the same as one of the old program.
+    // They promise nothing, but for two. With !noundef a number that nobody set
+    // is no error yet, but is never the same as one of the old program. And a
+    // variable with !coro.outside.frame ends when its coroutine first waits,
+    // which no proof gets to (machine.cc, Intrinsic).
     static const absl::NoDestructor<absl::btree_set<std::string_view>> kKnown(
         {"!tbaa.struct", "!llvm.loop", "!srcloc", "!prof", "!dbg", "!noundef",
-         "!annotation"});
+         "!annotation", "!coro.outside.frame"});
     std::string_view hint = tokens_.token();
     if (!hint.starts_with('!')) return tokens_.Unknown("no hint");
     tokens_.Take();
@@ -1906,8 +1911,9 @@ class Parser {
   absl::Status names_;  // the first token that is no name, but had to be
   const Type *absl_nullable void_ = nullptr;
   const Type *absl_nullable pointer_ = nullptr;
-  const Type *absl_nullable float_ = nullptr;
   const Type *absl_nullable double_ = nullptr;
+  absl::flat_hash_map<std::string_view, const Type *absl_nullable>
+      types_of_words_;
   absl::flat_hash_map<int, const Type *absl_nullable> integers_;
   absl::flat_hash_map<std::string, Type *absl_nonnull> named_;
 };
@@ -1951,6 +1957,7 @@ std::vector<std::string> NamedBy(const Module &module,
 uint64_t AlignmentOf(TypeRef type) {
   switch (type->kind) {
     case Type::Kind::kVoid:
+    case Type::Kind::kToken:
       return 1;
     case Type::Kind::kInteger:
     case Type::Kind::kPointer:
@@ -1975,6 +1982,7 @@ uint64_t AlignmentOf(TypeRef type) {
 int WidthOf(TypeRef type) {
   switch (type->kind) {
     case Type::Kind::kVoid:
+    case Type::Kind::kToken:
       return 0;
     case Type::Kind::kInteger:
     case Type::Kind::kPointer:
@@ -2037,6 +2045,7 @@ uint64_t OffsetOf(TypeRef type, size_t member) {
 uint64_t SizeOf(TypeRef type) {
   switch (type->kind) {
     case Type::Kind::kVoid:
+    case Type::Kind::kToken:
       return 0;
     case Type::Kind::kInteger:
     case Type::Kind::kPointer:

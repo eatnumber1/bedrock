@@ -20,6 +20,12 @@ inline bool KeepsNothing(std::string_view intrinsic) {
   });
 }
 
+// Whether only LLVM's own code runs for a call of `name`. Where a coroutine
+// waits or goes on, any other function may run.
+inline bool RunsLlvmAlone(std::string_view name) {
+  return name.starts_with("llvm.") && !name.starts_with("llvm.coro.");
+}
+
 // Whether it copies memory, from its second operand to its first.
 inline bool IsCopy(std::string_view intrinsic) {
   return intrinsic.starts_with("llvm.memcpy.") ||
