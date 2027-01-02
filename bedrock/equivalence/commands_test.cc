@@ -31,6 +31,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // source: the arguments of mutants_main.
@@ -613,6 +614,41 @@ TEST_F(MutantsOfAProofTest, AClaimThatDoesNotComeToTheFunctionIsNotAsked) {
   ASSERT_OK_AND_ASSIGN(std::string found, ReadFileToString(In("out")));
   EXPECT_THAT(found, AllOf(StartsWith("found "),
                            HasSubstr("not found: entry 0: 1 is one more\n")));
+}
+
+// `f` with 2 for 1 is still not 0, but even: only the claims `is_odd` find that
+// change. The report says which claim is asked first. There are more of them
+// than threads, so that the last is not asked of a change that is found.
+TEST_F(MutantsOfAProofTest, AChangeIsFoundByAnyClaimInAnyOrder) {
+  constexpr int kOddClaims = 8;
+  std::string program(kTwoClaims);
+  std::string spec = "true is_over\n";
+  for (int i = 0; i < kOddClaims; ++i) {
+    absl::StrAppend(&program, "define i1 @is_odd", i, R"((i8 %a) {
+entry:
+  %b = call i8 @f(i8 %a)
+  %c = and i8 %b, 1
+  %d = icmp eq i8 %c, 1
+  ret i1 %d
+}
+)");
+    absl::StrAppend(&spec, "true is_odd", i, "\n");
+  }
+  ASSERT_THAT(WriteStringToFile(In("program"), program), IsOk());
+  for (const auto &[over, odd] : {std::pair(1, 2), std::pair(2, 1)}) {
+    SCOPED_TRACE(over);
+    std::string report =
+        absl::StrCat("same\nsame is_over: 1 places, ", over, " paths\n");
+    for (int i = 0; i < kOddClaims; ++i) {
+      absl::StrAppend(&report, "same is_odd", i, ": 1 places, ", odd,
+                      " paths\n");
+    }
+    ASSERT_THAT(WriteStringToFile(In("report"), report), IsOk());
+    ASSERT_OK_AND_ASSIGN(Outcome done, Mutants(spec));
+    EXPECT_EQ(done.code, 0) << done.output;
+    EXPECT_THAT(ReadFileToString(In("out")),
+                IsOkAndHolds(Not(HasSubstr("not found: entry 0: 1 is "))));
+  }
 }
 
 // A claim that uses memory which a caller gives, by two functions.

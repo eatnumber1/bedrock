@@ -1233,6 +1233,7 @@ cc_binary(
         "//bedrock:thread",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
         "@absl//absl/container:fixed_array",
         "@absl//absl/functional:any_invocable",
@@ -1241,6 +1242,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/synchronization",
     ],
 )
 
