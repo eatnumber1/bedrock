@@ -171,7 +171,6 @@ TEST_F(MakeDurableTest, FsyncsTheWalOnce) {
   EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(false));
 }
 
-// A NORMAL commit fsyncs nothing: the durable point is the only fsync.
 // SQLite's data version has 32 bits, so 2^32 commits bring it back to where the
 // last durable point found it, as the fake does here after one.
 TEST_F(MakeDurableTest, ACommitIsToldThoughTheVersionHasComeAround) {
@@ -184,6 +183,7 @@ TEST_F(MakeDurableTest, ACommitIsToldThoughTheVersionHasComeAround) {
   EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(false));
 }
 
+// A NORMAL commit fsyncs nothing: the durable point is the only fsync.
 TEST_F(MakeDurableTest, NormalCommitDoesNotFsync) {
   ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
 
