@@ -15,9 +15,9 @@ op/map_add:allocations 8
 op/map_find 87111
 op/map_take 251961
 op/dirent 95026
-op/proc_status 6131307
+op/proc_status 6125307
 op/proc_status:allocations 7000
-op/sqlite_row 3168927
+op/sqlite_row 3164927
 op/read_file 516031
 op/read_file:close 1000
 op/read_file:openat 1000
@@ -26,7 +26,7 @@ op/write_file 365020
 op/write_file:close 1000
 op/write_file:openat 1000
 op/write_file:write 1000
-op/list_directory 34132021
+op/list_directory 34085022
 op/list_directory:allocations 2000
 op/list_directory:close 1000
 op/list_directory:getdents64 2000
@@ -39,7 +39,7 @@ op/sqlite_commit:ftruncate 1
 op/sqlite_commit:newfstat 1
 op/sqlite_commit:pread64 4
 op/sqlite_commit:pwrite64 2011
-op/run_program 303624
+op/run_program 300664
 op/run_program:allocations 440
 op/run_program:clone 20
 op/run_program:close 40
@@ -52,7 +52,7 @@ op/run_program:rt_sigprocmask 60
 op/run_program:set_robust_list 20
 op/run_program:socketpair 20
 op/run_program:wait4 20
-op/hold_large 1607743
+op/hold_large 1607573
 op/hold_large:allocations 18
 op/hold_large:held_bytes 1405104
 op/hold_large:mmap 8
