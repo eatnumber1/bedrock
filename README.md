@@ -47,6 +47,7 @@ table says otherwise. The header has the details.
 | `intrusive_list` | A queue whose links are in its elements, so that it allocates nothing |
 | `sharded` | A table in parts that each have a lock, so that threads seldom wait for each other |
 | `sqlite` | SQLite with a status for each error: connections, cached statements, transactions, and whether a commit is on the disk |
+| `sqlite_database` | A database that threads read, each in one state of it, while one of them writes, with a log that stays short |
 | `sqlite_files_at` | Has SQLite reach a database from its directory's descriptor, never by path |
 | `sqlite_rewrite_wal` | Puts a database's log on the disk for sure, for a program that may start after a sync of it failed |
 | `init` | What every `main` does first: the log, and a stack trace from a failed CHECK or a fatal signal |

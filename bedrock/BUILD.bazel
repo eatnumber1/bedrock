@@ -1480,6 +1480,58 @@ cc_test(
     ],
 )
 
+# A database that threads read while one writes (sqlite_database.h).
+cc_library(
+    name = "sqlite_database",
+    srcs = ["sqlite_database.cc"],
+    hdrs = ["sqlite_database.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":not_held",
+        ":sqlite",
+        ":status",
+        ":syscalls_process",
+        "//third_party/sqlite:patched",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/synchronization",
+        "@sqlite//:sqlite3",
+    ],
+)
+
+cc_test(
+    name = "sqlite_database_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sqlite_database_test.cc"],
+    deps = [
+        ":backing_syscalls",
+        ":sqlite",
+        ":sqlite_database",
+        ":status",
+        ":syscalls",
+        ":syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
+    ],
+)
+
 # SQLite's files reached from a directory's descriptor (sqlite_files_at.h).
 cc_library(
     name = "sqlite_files_at",
